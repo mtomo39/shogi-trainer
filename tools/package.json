@@ -1,0 +1,6 @@
+{
+  "name": "shogi-trainer-tools",
+  "private": true,
+  "description": "動作確認用の補助スクリプト（本体には不要）",
+  "dependencies": { "puppeteer-core": "^26.3.0" }
+}
