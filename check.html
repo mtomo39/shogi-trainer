@@ -10,6 +10,7 @@
      Safariでは credentialless が使えない可能性があるので require-corp に固定する。 -->
 <script>window.coi = { coepCredentialless: function () { return false; } };</script>
 <script src="coi-serviceworker.js"></script>
+<script type="module">import { ensureIsolated } from "./js/isolate.mjs"; ensureIsolated(() => {});</script>
 <style>
   :root { color-scheme: light dark; }
   body { font-family: -apple-system, "Hiragino Sans", sans-serif; margin: 0; padding: 16px; line-height: 1.5; }

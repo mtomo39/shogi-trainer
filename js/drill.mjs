@@ -1,4 +1,4 @@
-import { DAILY_MAX, INTERVALS, MATE_MAX, OK_GAP } from "./config.mjs";
+import { ANALYSIS_MS, CANDIDATES, DAILY_MAX, INTERVALS, MATE_MAX, OK_GAP } from "./config.mjs";
 import { pickForDrill } from "./blunder.mjs";
 import { positionFrom, positionKey } from "./rules.mjs";
 import { flip, matesWithin, toCp } from "./score.mjs";
@@ -47,6 +47,28 @@ export function isCorrect(drill, after) {
   if (drill.kind === "missedMate") return matesWithin(mine, MATE_MAX - 1); // 自分が1手指した残り
   if (matesWithin(after.score, MATE_MAX)) return false;
   return toCp(drill.bestScore) - toCp(mine) <= OK_GAP;
+}
+
+// 候補手の評価を、その手を指したあとの相手の手番から見た形に直す
+function afterMove({ score, pv }) {
+  const seen = flip(score);
+  return { score: "mate" in seen ? { ...seen, mate: Math.max(0, seen.mate - 1) } : seen, pv: pv.slice(1) };
+}
+
+// 問題の局面を調べ直す。候補を並べると1手ごとの読みが浅くなるので、1手に絞った探索もする
+export async function studyDrill(engine, drill) {
+  const [top] = (await engine.search(drill.moves, { movetime: ANALYSIS_MS })).lines;
+  const { lines } = await engine.search(drill.moves, { movetime: ANALYSIS_MS, multipv: CANDIDATES });
+  return { top, lines };
+}
+
+// 対局後の解析とは探索が別で評価がずれるので、保存した評価ではなく study の最善手と比べる
+export async function gradeMove(engine, drill, { top, lines }, usi) {
+  const near = (best, after) => isCorrect({ ...drill, bestScore: best.score }, after);
+  const line = lines.find((l) => l.pv[0] === usi);
+  if (usi === top.pv[0] || line === lines[0] || (line && near(lines[0], afterMove(line)))) return { correct: true, after: null };
+  const [after] = (await engine.search([...drill.moves, usi], { movetime: ANALYSIS_MS })).lines;
+  return { correct: near(top, after) || near(lines[0], after), after };
 }
 
 export const assistFor = (stage) => ({ attacks: stage <= 1, threatened: stage <= 2 });

@@ -1,7 +1,7 @@
 import { ANALYSIS_MS, CANDIDATES, OPPONENT_NODES, PUNISH_PLIES } from "./config.mjs";
 import { analyzeGame } from "./analyze.mjs";
 import { createBoard, moveName } from "./board.mjs";
-import { assistFor, isCorrect, localDate, makeDrills, recordAnswer, todaysDrills } from "./drill.mjs";
+import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
 import { ensureIsolated } from "./isolate.mjs";
 import { chooseMove } from "./opponent.mjs";
@@ -19,7 +19,7 @@ const engine = new Engine(browserFactory);
 const today = () => localDate(new Date());
 let store;
 let visit = 0; // 画面を移るたびに増やす。前の画面で頼んだ処理の結果を捨てるために使う
-let notice = "";
+let notice = ""; // ホームに出す一度きりのお知らせ
 let lastAnalysis = Promise.resolve();
 
 class Left extends Error {} // 画面を離れたので処理をやめる
@@ -33,23 +33,32 @@ const btn = (text, onclick, className = "") => h("button", { type: "button", cla
 
 function show(name, ...children) {
   visit++;
-  app.replaceChildren(h("p", { className: "notice", role: "alert", hidden: !notice }, notice), ...children);
+  if (name !== "home") notice = "";
+  app.replaceChildren(h("p", { className: "notice", role: "alert" }), ...children);
   app.dataset.screen = name;
+  drawNotice();
   scrollTo(0, 0);
   return visit;
 }
 
+// 盤のある画面は高さに余りがないので、保存の失敗は上の行に出す（table の say）
+function drawNotice() {
+  const el = app.querySelector(".notice");
+  const onBoard = ["game", "drill"].includes(app.dataset.screen);
+  el.textContent = onBoard ? "" : [store?.full && "保存できませんでした。書き出してください", notice].filter(Boolean).join(" ");
+  el.hidden = !el.textContent;
+}
+
 function setNotice(text) {
   notice = text;
-  const el = app.querySelector(".notice");
-  if (el) { el.textContent = text; el.hidden = !text; }
+  drawNotice();
 }
 
 // 続けてよければ true。容量不足なら知らせて続け、別のタブが更新していたら止める
 function save(write = () => store.save()) {
   try {
     write();
-    if (notice.startsWith("保存できません")) setNotice("");
+    drawNotice();
     return true;
   } catch (e) {
     if (e.code === "stale") {
@@ -58,7 +67,7 @@ function save(write = () => store.save()) {
       return false;
     }
     if (e.code !== "full") throw e;
-    setNotice("保存できませんでした。書き出してください");
+    drawNotice();
     return true;
   }
 }
@@ -125,7 +134,8 @@ function table(name, onHome) {
   const board = createBoard(area, (usi) => { picked = usi; go.disabled = !usi; });
   return {
     id, side,
-    say: (main, sub = "") => title.replaceChildren(h("b", {}, main), h("small", {}, sub)),
+    say: (main, sub = "") => title.replaceChildren(h("b", {}, main),
+      store.full ? h("small", { className: "warn" }, "保存できません。ホームで書き出しを") : h("small", {}, sub)),
     buttons: (...children) => bar.replaceChildren(...children),
     show(view) { picked = null; go.disabled = true; board.show(view); },
     // 「選び直す」「指す」。extra は左に足すボタン
@@ -216,12 +226,18 @@ function lastMoveText(moves) {
 
 // ---- 解析と結果 ----
 
+// 解析中は画面に触らないので、端末が自動でロックして止まるのを防ぐ。使えない端末ではそのまま進める
+async function keepAwake(work) {
+  const lock = await navigator.wakeLock?.request("screen").catch(() => null);
+  try { return await work(); } finally { lock?.release().catch(() => {}); }
+}
+
 function analysis(g) {
   const progress = h("p", { role: "status" }, "解析の準備中");
   const id = show("result", h("h1", {}, RESULTS[g.result]), progress, h("p", {}, "途中で閉じても、続きから再開できます。"), btn("ホームへ", home));
   let added = [];
 
-  const run = () => analyzeGame(g, engine, (done, total) => {
+  const run = () => keepAwake(() => analyzeGame(g, engine, (done, total) => {
     if (!store.state.games.includes(g)) throw new Left(); // 解析中に別のデータを読み込んだ
     if (g.drops) { // 結果とドリルは一度に保存する
       added = makeDrills(g, store.state.drills, today());
@@ -229,7 +245,7 @@ function analysis(g) {
     }
     if (id === visit) progress.textContent = `解析中 ${done} / ${total}`;
     if (!save() || (id !== visit && !g.drops)) throw new Left();
-  });
+  }));
 
   // 前の解析が止まりきる前に始めると、同じ局面を二重に数えてしまう
   lastAnalysis = lastAnalysis.then(() => (id === visit && !g.drops ? run() : null)).then(
@@ -270,6 +286,7 @@ function problem(queue, index) {
   const assist = assistFor(drill.stage);
   const legend = [assist.threatened && "赤: 取られる駒", assist.attacks && "薄い赤: 相手の利き"].filter(Boolean).join("　");
   let missed = false;
+  let studied = null; // 問題の局面を調べ直した結果。判定と答えで同じものを使う
   t.side.textContent = `${index + 1} / ${queue.length}`;
 
   const last = index === queue.length - 1;
@@ -291,22 +308,23 @@ function problem(queue, index) {
     return save();
   }
 
+  const study = async () => (studied ??= await studyDrill(engine, drill));
+
   async function judge(usi) {
     const moves = [...drill.moves, usi];
     view(moves);
     t.say("判定中…");
     t.buttons();
-    let after = null;
+    let correct = true, after = null;
     if (legalMoves(positionFrom(moves)).length > 0) { // なければ詰ませたので正解
       try {
-        [after] = (await engine.search(moves, { movetime: ANALYSIS_MS })).lines;
+        ({ correct, after } = await gradeMove(engine, drill, await study(), usi));
       } catch {
         if (t.id === visit) t.engineFailed(() => judge(usi));
         return;
       }
       if (t.id !== visit) return;
     }
-    const correct = !after || isCorrect(drill, after);
     if (!record(correct)) return;
     if (!correct) {
       missed = true;
@@ -332,7 +350,7 @@ function problem(queue, index) {
     t.buttons();
     let best;
     try {
-      ({ best } = await engine.search(drill.moves, { movetime: ANALYSIS_MS }));
+      best = (await study()).top.pv[0];
     } catch {
       if (t.id === visit) t.engineFailed(answer);
       return;

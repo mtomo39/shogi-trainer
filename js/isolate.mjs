@@ -18,6 +18,12 @@ export function ensureIsolated(onGiveUp) {
   const sw = navigator.serviceWorker;
   if (sw?.controller) retry();
   else sw?.addEventListener("controllerchange", retry, { once: true });
+  // 更新すると、設定の付いていないこのページをブラウザが控えから復元することがある
+  addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    sessionStorage.removeItem(COUNT);
+    setTimeout(retry, 300); // 復元の直後に読み直しても無視される
+  });
   setTimeout(onGiveUp, 5000);
   return false;
 }

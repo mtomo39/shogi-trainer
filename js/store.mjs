@@ -17,6 +17,7 @@ export class Store {
   constructor(storage) {
     this.storage = storage;
     this.recovered = false;
+    this.full = false; // 直前の保存が容量不足で失敗したか
     this.state = emptyState();
     const text = storage.getItem(KEY);
     if (text === null) return;
@@ -37,8 +38,10 @@ export class Store {
     try {
       this.storage.setItem(KEY, JSON.stringify({ ...this.state, rev: this.state.rev + 1 }));
     } catch {
+      this.full = true;
       throw new SaveError("full");
     }
+    this.full = false;
     this.state.rev++;
   }
 

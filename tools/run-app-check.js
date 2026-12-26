@@ -27,7 +27,9 @@ async function ready(page) {
     if (await page.evaluate(() => crossOriginIsolated && !!document.querySelector("#app")?.dataset.screen).catch(() => false)) return;
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error("アプリが始まらない");
+  const state = await page.evaluate(() => ({ isolated: crossOriginIsolated, controlled: !!navigator.serviceWorker.controller,
+    retry: sessionStorage.getItem("coi-retry"), screen: document.querySelector("#app")?.dataset.screen, load: document.readyState })).catch((e) => e.message);
+  throw new Error(`アプリが始まらない ${JSON.stringify(state)} ${page.problems}`);
 }
 const tap = async (page, selector) => { await page.waitForSelector(selector, { timeout: 5000 }); await page.$eval(selector, (e) => e.click()); };
 const sq = (s) => `[data-sq="${s}"]`;
@@ -217,7 +219,37 @@ check("データ: 保存できないときは知らせる", async ({ context, ur
   const page = await open(context, url);
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("x", "QuotaExceededError"); }; });
   await button(page, "対局する");
+  await screen(page, "game");
+  await see(page, "保存できません。ホームで書き出しを");
+  await fits(page);
+  await button(page, "ホーム");
   await see(page, "保存できませんでした。書き出してください");
+  await button(page, "書き出し");
+  await see(page, "保存できませんでした。書き出してください");
+});
+check("データ: 読み込みの失敗は、対局に移ると消える", async ({ context, url }) => {
+  const fs = require("fs"), file = path.join(fs.mkdtempSync(path.join(require("os").tmpdir(), "shogi-")), "bad.json");
+  fs.writeFileSync(file, "こわれている");
+  const page = await open(context, url);
+  await (await page.$("input[type=file]")).uploadFile(file);
+  await see(page, "読み込めないファイルです");
+  await button(page, "対局する");
+  await screen(page, "game");
+  assert.ok(!(await page.evaluate(() => document.body.innerText)).includes("読み込めない"), "お知らせが残っている");
+  await fits(page);
+  fs.rmSync(path.dirname(file), { recursive: true });
+});
+check("解析: 終わるまで画面を消させない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await page.evaluate(() => {
+    window.locks = [];
+    Object.defineProperty(navigator, "wakeLock", { value: { request: async () => { locks.push("on"); return { release: async () => { locks.push("off"); } }; } } });
+  });
+  page.on("dialog", (d) => d.accept());
+  await button(page, "対局する");
+  await button(page, "投了");
+  await see(page, "悪手はなかった", 15000);
+  assert.deepEqual(await page.evaluate(() => locks), ["on", "off"]);
 });
 check("盤: 持ち駒が7種類ずつあっても収まる", async ({ context, url }) => {
   const page = await startGame(context, url);
@@ -238,6 +270,18 @@ check("起動: 初めて開いても必ず始まる", async ({ browser, url }) =
     for (let i = 0; i < 6; i++) {
       const context = await browser.createBrowserContext();
       await open(context, url);
+      await context.close();
+    }
+  }));
+});
+
+// 設定が付く前の古いページをブラウザが控えから復元し、更新を重ねると止まることがあった
+check("起動: 何度更新しても始まる", async ({ browser, url }) => {
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    for (let i = 0; i < 4; i++) {
+      const context = await browser.createBrowserContext();
+      const page = await open(context, url);
+      for (let k = 0; k < 5; k++) { await page.reload(); await ready(page); }
       await context.close();
     }
   }));

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, assistFor, isCorrect, localDate, makeDrills, recordAnswer, todaysDrills } from "../js/drill.mjs";
+import { addDays, assistFor, gradeMove, isCorrect, localDate, makeDrills, recordAnswer, todaysDrills } from "../js/drill.mjs";
 
 const d = (o) => ({ id: "a", moves: [], key: "k", kind: "material", bestScore: { cp: 0 }, stage: 0, due: "2026-01-31", graduated: false, history: [], ...o });
 const ev = (score) => ({ score, pv: [] });
@@ -66,4 +66,53 @@ test("同じ局面のドリルは増やさない", () => {
   const loop = ["2h3h", "8b7b", "3h2h", "7b8b", "2h3h"];
   const twice = game({ moves: loop, evals: Array(6).fill(ev({ cp: 0 })), drops: [drop(0), drop(4)] });
   assert.equal(makeDrills(twice, [], "2026-01-01").length, 1);
+});
+
+// 1手に絞った探索の最善手と、候補を並べた探索。top を省けば同じ手にする
+const study = (a, top = a[0]) => { const f = ([move, score]) => ({ pv: [move], score }); return { top: f(top), lines: a.map(f) }; };
+function engineSaying(score) {
+  const e = { calls: [], async search(moves) { e.calls.push(moves); return { best: "x", lines: [{ score, pv: ["2b4d"] }] }; } };
+  return e;
+}
+test("最善手は、保存した評価とずれていても正解", async () => {
+  const e = engineSaying({ cp: 900 });
+  const r = await gradeMove(e, d({ bestScore: { cp: 828 } }), study([["2g2f", { cp: 500 }]]), "2g2f");
+  assert.equal(r.correct, true);
+  assert.equal(e.calls.length, 0);
+});
+test("同じ探索の中で最善手との差が100点以内なら正解", async () => {
+  const l = study([["2g2f", { cp: 500 }], ["9g9f", { cp: 400 }]]);
+  assert.equal((await gradeMove(engineSaying({ cp: 900 }), d(), l, "9g9f")).correct, true);
+});
+test("差が大きければ、指したあとを調べ直して決める", async () => {
+  const l = study([["2g2f", { cp: 500 }], ["9g9f", { cp: 200 }]]);
+  const e = engineSaying({ cp: 700 });
+  const r = await gradeMove(e, d({ moves: ["7g7f", "3c3d"] }), l, "9g9f");
+  assert.equal(r.correct, false);
+  assert.deepEqual(e.calls, [["7g7f", "3c3d", "9g9f"]]);
+  assert.deepEqual(r.after.pv, ["2b4d"]);
+  assert.equal((await gradeMove(engineSaying({ cp: -450 }), d(), l, "9g9f")).correct, true);
+  assert.equal((await gradeMove(engineSaying({ cp: -450 }), d(), l, "1g1f")).correct, true);
+});
+test("詰みの見逃しは、別の3手詰でも正解。長い詰みは不正解", async () => {
+  const x = d({ kind: "missedMate", bestScore: { mate: 1, win: true } });
+  const l = study([["G*5b", { mate: 1, win: true }], ["G*4b", { mate: 3, win: true }], ["G*6b", { mate: 5, win: true }]]);
+  const e = engineSaying({ mate: 4, win: false });
+  assert.equal((await gradeMove(e, x, l, "G*4b")).correct, true);
+  assert.equal((await gradeMove(e, x, l, "G*6b")).correct, false);
+});
+test("3手以内に詰まされる手は、差が小さくても不正解", async () => {
+  const l = study([["2g2f", { cp: -1950 }], ["9g9f", { mate: 4, win: false }]]);
+  assert.equal((await gradeMove(engineSaying({ mate: 3, win: true }), d(), l, "9g9f")).correct, false);
+});
+test("絞って読んだ最善手は、並べた候補になくても正解", async () => {
+  const s = study([["2g2f", { cp: 500 }]], ["P*3b", { cp: 300 }]);
+  const e = engineSaying({ cp: 900 });
+  assert.equal((await gradeMove(e, d(), s, "P*3b")).correct, true);
+  assert.equal(e.calls.length, 0);
+});
+test("2つの探索のどちらかと比べて差が小さければ正解", async () => {
+  const s = study([["2g2f", { cp: 500 }]], ["P*3b", { cp: 300 }]);
+  assert.equal((await gradeMove(engineSaying({ cp: -210 }), d(), s, "1g1f")).correct, true);
+  assert.equal((await gradeMove(engineSaying({ cp: -190 }), d(), s, "1g1f")).correct, false);
 });

@@ -103,3 +103,14 @@ test("書き出しの催促", () => {
   assert.equal(needsExport(s({ firstUsed: "2026-01-01", lastExport: "2026-01-07" }), "2026-01-08"), false);
   assert.equal(needsExport(s(), "2026-01-08"), false);
 });
+test("保存できていない間は full。書き出しただけでは戻らない", () => {
+  const { storage, store } = filled();
+  assert.equal(store.full, false);
+  storage.full = true;
+  assert.throws(() => store.save());
+  store.exportText("2026-02-01");
+  assert.equal(store.full, true);
+  storage.full = false;
+  store.save();
+  assert.equal(store.full, false);
+});
