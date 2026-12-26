@@ -48,12 +48,12 @@ export function moments(game) {
   return cache.get(game);
 }
 
-// 直近の対局の失敗を種類ごとにまとめ、損の大きい順に並べる
-export function diagnose(games) {
+// 直近の対局の失敗を種類ごとにまとめ、損の大きい順に並べる。castle が false なら居玉は数えない
+export function diagnose(games, { castle = true } = {}) {
   const recent = games.filter((g) => g.drops).slice(-LEVEL_GAMES);
   const groups = {};
   for (const game of recent) {
-    for (const f of moments(game).fails) (groups[f.id] ??= []).push({ ...f, game });
+    for (const f of moments(game).fails) if (castle || f.id !== "castle") (groups[f.id] ??= []).push({ ...f, game });
   }
   const cost = (fails) => fails.reduce((sum, f) => sum + Math.max(DROP_MIN, Math.min(COST_MAX, f.drop)), 0);
   return Object.entries(groups).map(([id, fails]) => ({ id, fails, games: recent.length,

@@ -47,3 +47,9 @@ test("直近3局から、損の大きい順に並べる", () => {
   assert.deepEqual(diagnose([mate, land, land, land]).map((c) => [c.id, c.fails.length]), [["land", 3]]);
   assert.deepEqual(diagnose([{ ...land, drops: null }]), []);
 });
+test("棒銀の合格までは、居玉を弱点に入れない", () => {
+  const still = Array.from({ length: 11 }, () => ["2h3h", "8b7b", "3h2h", "7b8b"]).flat();
+  const g = game(still, Array(45).fill(0));
+  assert.deepEqual(diagnose([g]).map((c) => c.id), ["castle"]);
+  assert.deepEqual(diagnose([g], { castle: false }), []);
+});

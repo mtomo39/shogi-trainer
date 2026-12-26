@@ -86,7 +86,7 @@ const level = () => judgeLevel(store.state.games);
 
 function levelCard() {
   const now = level();
-  const [weak] = diagnose(store.state.games);
+  const [weak] = weaknesses();
   const bar = h("div", { className: "steps" }, ...Array.from({ length: LEVEL_MAX }, (_, i) => h("i", { className: i < now.level ? "on" : "" })));
   bar.setAttribute("aria-hidden", "true");
   const goal = now.cleared ? "いちばん強い相手に勝ちました！"
@@ -101,10 +101,13 @@ function levelCard() {
 
 // ---- 弱点と直し方 ----
 
+// 玉の囲いは棒銀に合格してから教えるので、それまでは数えない
+const weaknesses = () => diagnose(store.state.games, { castle: store.state.bogin.passed !== null });
+
 const evidence = ({ id, fails, seen }) => (CONCEPTS[id].scene ? `${CONCEPTS[id].scene}が${seen}回あり、そのうち${fails.length}回で失敗しています。` : `${fails.length}回ありました。`);
 
 function coach() {
-  const [main, ...others] = diagnose(store.state.games);
+  const [main, ...others] = weaknesses();
   const [root] = tally(store.state.causes ?? []).filter((c) => c.n > 1);
   const { name, why, steps } = CONCEPTS[main.id];
   // 居玉のように、1手の失敗ではないものには、見せる手がない
@@ -132,13 +135,12 @@ const practice = (id) => runQuiz(() => makeQuiz(id, store.state.games, QUIZ_COUN
 const practiceReach = (type) => runQuiz(() => makeReach(type, store.state.games, QUIZ_COUNT));
 const canReach = (c) => hasReach(c) && makeReach(c.type, store.state.games, 1).length > 0;
 
-// 間違えたら答えを出さず、1つ聞き返して原因を決め、教えてから同じ問題を考え直させる
-function runQuiz(make) {
-  const quizzes = make(), found = [];
-  let right = 0;
-
+// 盤のマスをさわって答える問題を1つ出す。間違えたら答えを出さず、1つ聞き返して原因を決め、教えてから考え直させる。
+// onSolved(picked, retry) は正解、onReveal() は「答えを見る」で呼ぶ。onCause(cause) は、同じ原因が今日何回目かを返す
+function poseQuiz(t, quiz, { talk = "", onSolved, onReveal, onCause = () => 1 }) {
+  let retry = false;
   // マスをさわって選ばせる画面。buttons は選んだマスの配列を受け取る
-  function choose(t, pos, marks, fixed, buttons) {
+  function choose(pos, marks, fixed, buttons) {
     const picked = new Set();
     const draw = () => t.show({ pos, canMove: false, assist: NO_ASSIST, onTap: tap,
       marks: { ...marks, ...Object.fromEntries([...picked].map((p) => [p, "pick"])) } });
@@ -151,48 +153,68 @@ function runQuiz(make) {
     draw();
   }
 
-  function ask(index, retry = false) {
-    const quiz = quizzes[index];
-    const { ask: question, from, answers, also = [], why } = quiz;
+  function ask() {
+    const { from } = quiz;
+    t.say(quiz.ask, retry ? "もう一度、全部さわって答え合わせ" : "全部さわって、答え合わせ");
+    t.talk(talk);
+    choose(quiz.pos, from ? { [from]: "sel" } : {}, from, (picked) => [btn("答え合わせ", () => judge(picked()), "main")]);
+  }
+
+  function judge(picked) {
+    const result = check(quiz, picked);
+    if (result?.cause) return teach(result.cause);
+    if (result) return probe(result.probe);
+    onSolved(picked, retry);
+  }
+
+  function probe(p) {
+    t.say(p.ask, "先生からの質問");
+    t.talk(p.talk);
+    choose(p.pos, { [p.s]: "asked" }, p.s, (picked) => [btn("いない", () => teach(conclude(p, []))),
+      btn("これで答える", () => { if (picked().length > 0) teach(conclude(p, picked())); }, "main")]);
+  }
+
+  function teach(cause) {
+    const { id, type } = cause;
+    store.state.causes = [...(store.state.causes ?? []), { date: today(), id, ...(type && { type }) }].slice(-CAUSES_MAX);
+    if (!save()) return;
+    const n = onCause({ id, type });
+    t.say(causeName(cause), n > 1 ? `今日${n}回目。ここがわかっていません` : "たぶん、ここがわかっていません");
+    t.talk(cause.text);
+    t.show({ pos: cause.pos, canMove: false, assist: NO_ASSIST, marks: cause.marks });
+    t.buttons(btn("答えを見る", onReveal), btn("もう一度考える", () => { retry = true; ask(); }, "main"));
+  }
+  ask();
+}
+
+// 答えのマスを緑で見せる
+function showAnswer(t, { pos, from, reach, answers, why }, title, note, ...buttons) {
+  t.say(title, "緑が答えです");
+  t.talk(note + (reach ? "緑のマスが、動けるマスの全部です。" : answers.map(why).join("\n")));
+  t.show({ pos, canMove: false, assist: NO_ASSIST, marks: { ...(from && { [from]: "sel" }), ...Object.fromEntries(answers.map((s) => [s, "hit"])) } });
+  t.buttons(...buttons);
+}
+
+function runQuiz(make) {
+  const quizzes = make(), found = [];
+  let right = 0;
+
+  function ask(index) {
+    const quiz = quizzes[index], { also = [] } = quiz;
     const t = table("quiz", coach);
     t.side.textContent = `${index + 1} / ${quizzes.length}`;
     const next = () => (index < quizzes.length - 1 ? btn("次の問題", () => ask(index + 1), "main") : btn("おわり", done, "main"));
-    t.say(question, retry ? "もう一度、全部さわって答え合わせ" : "全部さわって、答え合わせ");
-    choose(t, quiz.pos, from ? { [from]: "sel" } : {}, from, (picked) => [btn("答え合わせ", () => judge(picked()), "main")]);
-
-    function judge(picked) {
-      const result = check(quiz, picked);
-      if (result?.cause) return teach(result.cause);
-      if (result) return probe(result.probe);
-      if (!retry) right++;
-      reveal(retry ? "できました！" : "正解！", also.some((s) => picked.includes(s)) ? "点の小さい駒も、よく見つけました。\n" : "");
-    }
-
-    function probe(p) {
-      t.say(p.ask, "先生からの質問");
-      t.talk(p.talk);
-      choose(t, p.pos, { [p.s]: "asked" }, p.s, (picked) => [btn("いない", () => teach(conclude(p, []))),
-        btn("これで答える", () => { if (picked().length > 0) teach(conclude(p, picked())); }, "main")]);
-    }
-
-    function teach(cause) {
-      const { id, type } = cause;
-      found.push({ id, type });
-      store.state.causes = [...(store.state.causes ?? []), { date: localDate(new Date()), id, ...(type && { type }) }].slice(-CAUSES_MAX);
-      if (!save()) return;
-      const { n } = tally(found).find((c) => c.id === id && (c.type === type || id === "facing"));
-      t.say(causeName(cause), n > 1 ? `今日${n}回目。ここがわかっていません` : "たぶん、ここがわかっていません");
-      t.talk(cause.text);
-      t.show({ pos: cause.pos, canMove: false, assist: NO_ASSIST, marks: cause.marks });
-      t.buttons(btn("答えを見る", () => reveal("答え")), btn("もう一度考える", () => ask(index, true), "main"));
-    }
-
-    function reveal(title, note = "") {
-      t.say(title, "緑が答えです");
-      t.talk(note + (quiz.reach ? "緑のマスが、動けるマスの全部です。" : answers.map(why).join("\n")));
-      t.show({ pos: quiz.pos, canMove: false, assist: NO_ASSIST, marks: { ...(from && { [from]: "sel" }), ...Object.fromEntries(answers.map((s) => [s, "hit"])) } });
-      t.buttons(next());
-    }
+    poseQuiz(t, quiz, {
+      onSolved(picked, retry) {
+        if (!retry) right++;
+        showAnswer(t, quiz, retry ? "できました！" : "正解！", also.some((s) => picked.includes(s)) ? "点の小さい駒も、よく見つけました。\n" : "", next());
+      },
+      onReveal: () => showAnswer(t, quiz, "答え", "", next()),
+      onCause({ id, type }) {
+        found.push({ id, type });
+        return tally(found).find((c) => c.id === id && (c.type === type || id === "facing")).n;
+      },
+    });
   }
 
   function done() {
@@ -403,7 +425,7 @@ function analysis(g) {
   const run = () => keepAwake(() => analyzeGame(g, engine, (done, total) => {
     if (!store.state.games.includes(g)) throw new Left(); // 解析中に別のデータを読み込んだ
     if (g.drops) { // 結果とドリルは一度に保存する
-      added = makeDrills(g, store.state.drills, today(), CONCEPTS[diagnose(store.state.games)[0]?.id]?.kind);
+      added = makeDrills(g, store.state.drills, today(), CONCEPTS[weaknesses()[0]?.id]?.kind);
       store.state.drills.push(...added);
     }
     if (id === visit) progress.textContent = `解析中 ${done} / ${total}`;
