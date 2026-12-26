@@ -1,0 +1,106 @@
+import { Position } from "../vendor/tsshogi/position.mjs";
+import { Square } from "../vendor/tsshogi/square.mjs";
+import { handPieceTypes, unpromotedPieceType } from "../vendor/tsshogi/piece.mjs";
+import { MAX_PLIES } from "./config.mjs";
+
+const VALUES = { pawn: 1, lance: 3, knight: 4, silver: 5, gold: 6, bishop: 8, rook: 10, king: Infinity };
+
+export const pieceValue = (type) => VALUES[unpromotedPieceType(type)];
+
+function play(pos, usi) {
+  const move = pos.createMoveByUSI(usi);
+  if (!move || !pos.doMove(move)) throw new Error(`指せない手: ${usi}`);
+  return move;
+}
+
+export function positionFrom(moves) {
+  const pos = new Position();
+  for (const usi of moves) play(pos, usi);
+  return pos;
+}
+
+export function legalMoves(pos) {
+  const result = [];
+  const hand = pos.hand(pos.color);
+  const origins = [...pos.board.listSquaresByColor(pos.color), ...handPieceTypes.filter((t) => hand.count(t) > 0)];
+  for (const from of origins) {
+    for (const to of Square.all) {
+      const move = pos.createMove(from, to);
+      if (!move) continue;
+      if (pos.isValidMove(move)) result.push(move.usi);
+      const promoted = move.withPromote();
+      if (from instanceof Square && pos.isValidMove(promoted)) result.push(promoted.usi);
+    }
+  }
+  return result;
+}
+
+export const positionKey = (pos) => pos.getSFEN(1);
+
+// shortcut: 連続王手の千日手も引き分けにする。実戦で問題になったら反則負けに直す
+export function gameEnd(moves) {
+  const pos = new Position();
+  const counts = new Map([[positionKey(pos), 1]]);
+  for (const usi of moves) {
+    play(pos, usi);
+    const key = positionKey(pos);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  if (legalMoves(pos).length === 0) return { result: pos.color === "black" ? "lose" : "win", by: "mate" };
+  if (counts.get(positionKey(pos)) >= 4) return { result: "draw", by: "repetition" };
+  if (moves.length >= MAX_PLIES) return { result: "draw", by: "maxMoves" };
+  return null;
+}
+
+const attackers = (pos, square, color) =>
+  pos.listAttackers(square).map((s) => pos.board.at(s)).filter((piece) => piece.color === color);
+
+const opponentOf = (color) => (color === "black" ? "white" : "black");
+
+export const attackedSquares = (pos, by) =>
+  Square.all.filter((s) => attackers(pos, s, by).length > 0).map((s) => s.usi);
+
+export function threatenedPieces(pos, owner) {
+  return pos.board.listSquaresByColor(owner).filter((square) => {
+    const piece = pos.board.at(square);
+    if (piece.type === "king") return false;
+    const enemies = attackers(pos, square, opponentOf(owner));
+    if (enemies.length === 0) return false;
+    return attackers(pos, square, owner).length === 0
+      || enemies.some((e) => pieceValue(e.type) < pieceValue(piece.type));
+  }).map((s) => s.usi);
+}
+
+export function isFreeCapture(pos, usi) {
+  const move = pos.createMoveByUSI(usi);
+  if (!move?.capturedPieceType) return false;
+  return attackers(pos, move.to, opponentOf(move.color)).length === 0
+    || pieceValue(move.pieceType) < pieceValue(move.capturedPieceType);
+}
+
+// 先手の駒の点数 − 後手の駒の点数（玉を除く）
+function balance(pos) {
+  let sum = 0;
+  for (const square of pos.board.listNonEmptySquares()) {
+    const piece = pos.board.at(square);
+    if (piece.type !== "king") sum += (piece.color === "black" ? 1 : -1) * pieceValue(piece.type);
+  }
+  pos.blackHand.forEach((type, n) => { sum += n * pieceValue(type); });
+  pos.whiteHand.forEach((type, n) => { sum -= n * pieceValue(type); });
+  return sum;
+}
+
+// moves の局面から line を plies 手進めたとき、先手が失う点数
+export function materialLoss(moves, line, plies) {
+  const pos = positionFrom(moves);
+  const start = balance(pos);
+  let last = null;
+  for (const [i, usi] of line.entries()) {
+    const next = pos.createMoveByUSI(usi);
+    if (!next) break; // 読み筋の末尾の resign など
+    // 数える範囲の最後が駒の取り合いの途中なら、取り返しが終わるまで続ける
+    if (i >= plies && !(last.capturedPieceType && next.capturedPieceType && next.to.equals(last.to))) break;
+    last = play(pos, usi);
+  }
+  return (start - balance(pos)) / 2; // 取られた駒は相手の持ち駒になるので差は2倍で動く
+}
