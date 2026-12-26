@@ -51,6 +51,10 @@ const seed = async (page, state) => {
   await ready(page);
 };
 const play = async (page, from, to) => { await tap(page, sq(from)); await tap(page, sq(to)); await button(page, "指す"); };
+// 説明を最後の画面まで進める
+const toEnd = async (page) => {
+  while (await page.evaluate(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "次へ"))) await button(page, "次へ");
+};
 const fits = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) <= 553, "縦にはみ出す");
 async function startGame(context, url) {
   const page = await open(context, url);
@@ -136,16 +140,27 @@ check("振り返り: 前の版の対局でも、盤で1手ずつ説明する", a
   await seed(page, { games: [BAD_GAME] });
   await button(page, "前の対局で悪かった手を見る");
   await button(page, "説明を見る");
-  await see(page, "3手目に、あなたが指した手です", 10000);
+  await see(page, "これが、3手目の、あなたの手です。", 10000);
   await fits(page);
   await button(page, "次へ");
-  await see(page, "相手：2二の角で、あなたの4四の角を取る。");
+  await see(page, "角は、ななめに、何マスでも進めます。");
+  assert.deepEqual([await list(page, ".missed"), await list(page, ".pick")], [["2b"], ["4d"]]);
+  await fits(page);
+  await button(page, "次へ");
+  await see(page, "相手は、2二の角で、あなたの4四の角を取りました。");
   assert.equal(await page.$$eval(".arrow line", (e) => e.length), 1);
   await fits(page);
   await button(page, "次へ");
-  await see(page, "動かした先が、相手の駒が来られるマスでした。");
+  await see(page, "4四に行けるあなたの駒は、ひとつもありません");
   await button(page, "次へ");
-  await see(page, "かわりの手の例です");
+  await see(page, "8点の損です");
+  await fits(page);
+  await button(page, "次へ");
+  await see(page, "相手の2二の角が来られるマスでした");
+  await button(page, "次へ");
+  await see(page, "かわりに、こう指せました");
+  await button(page, "次へ");
+  await see(page, "次からの合言葉です");
   await button(page, "もどる");
   await screen(page, "result");
   assert.ok((await saved(page)).games[0].drops[0].line.length > 0);
@@ -160,9 +175,9 @@ check("途中の説明: 訊かれて、説明を見て、続きを指せる", as
   await fits(page);
   assert.equal((await saved(page)).current.moves.length, 3); // 相手はまだ指していない
   await button(page, "説明を見る");
-  await see(page, "3手目に、あなたが指した手です");
-  for (let i = 0; i < 3; i++) await button(page, "次へ");
-  await see(page, "かわりの手の例です");
+  await see(page, "これが、3手目の、あなたの手です。");
+  await toEnd(page);
+  await see(page, "次からの合言葉です");
   await fits(page);
   await button(page, "続きを指す");
   await see(page, "5手目・あなたの番", 15000); // 同じ手では二度訊かない
@@ -180,7 +195,7 @@ check("途中の説明: 見ないで続けることも、説明のあと終わ�
   await button(page, "続きから");
   await play(page, "8h", "4d");
   await button(page, "説明を見る", 15000);
-  for (let i = 0; i < 3; i++) await button(page, "次へ");
+  await toEnd(page);
   await button(page, "終わる（負け）");
   await screen(page, "result");
   await see(page, "角をただで取られた", 15000);
@@ -239,7 +254,7 @@ check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ co
   await see(page, "2問のうち、1問正解");
   await button(page, "弱点と直し方へ");
   await button(page, "自分の失敗を盤で見る（1回）");
-  await see(page, "11手目に、あなたが指した手です", 10000);
+  await see(page, "これが、11手目の、あなたの手です。", 10000);
 });
 check("盤: 外に数字が出て、マスの列と段に合う", async ({ context, url }) => {
   const page = await startGame(context, url);
@@ -273,11 +288,11 @@ check("ドリル: 不正解、咎め方、解き直し", async ({ context, url }
   await fits(page);
   await play(page, "8h", "4d");
   await see(page, "不正解", 10000);
-  await see(page, "あなた：8八の角を4四に動かす");
+  await see(page, "あなたは、8八の角を4四に動かしました");
   await fits(page);
   let [d] = (await saved(page)).drills;
   assert.deepEqual([d.stage, d.due], [1, localDate(1)]);
-  for (let i = 0; i < 3; i++) await button(page, "次へ");
+  await toEnd(page);
   await button(page, "もう一度指す");
   await see(page, "ここで指す手は？");
   assert.equal(await page.$eval(sq("8h"), (e) => e.textContent), "角");
@@ -301,7 +316,7 @@ check("ドリル: 最初から正解、答えを見る", async ({ context, url }
   await button(page, "指してみる");
   await play(page, "8h", "4d");
   await see(page, "不正解", 10000);
-  for (let i = 0; i < 3; i++) await button(page, "次へ");
+  await toEnd(page);
   await button(page, "もう一度指す");
   await button(page, "答えを見る");
   await see(page, "答えは", 10000);

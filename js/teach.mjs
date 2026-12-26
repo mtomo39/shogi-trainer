@@ -1,33 +1,42 @@
 // 悪かった手を、盤を1手ずつ動かしながら読む文章にする。書くのは盤と読み筋から確かめられることだけ
 import { squareName } from "./board.mjs";
 import { LOSS_MIN, LOSS_PLIES } from "./config.mjs";
-import { exchange, legalMoves, pieceValue, positionFrom, threatenedPieces } from "./rules.mjs";
+import { exchange, exchangeGain, legalMoves, passed, pieceValue, positionFrom, takeable } from "./rules.mjs";
+import { Square } from "../vendor/tsshogi/square.mjs";
 
 export const NAMES = { pawn: "歩", lance: "香", knight: "桂", silver: "銀", gold: "金", bishop: "角", rook: "飛車", king: "玉",
   promPawn: "と金", promLance: "成香", promKnight: "成桂", promSilver: "成銀", horse: "馬", dragon: "龍" };
+// その駒の持ち主から見た動き方
+const HOW = { pawn: "前に1マスだけ進めます", lance: "前に、何マスでも進めます", knight: "2つ前の、となりの列へ飛べます", silver: "前とななめに、1マス進めます",
+  gold: "ななめ後ろのほかへ、1マス進めます", bishop: "ななめに、何マスでも進めます", rook: "たてと横に、何マスでも進めます", king: "まわりに1マス進めます",
+  promPawn: "金と同じ動きをします", promLance: "金と同じ動きをします", promKnight: "金と同じ動きをします", promSilver: "金と同じ動きをします",
+  horse: "ななめに何マスでも、たてと横には1マス進めます", dragon: "たてと横に何マスでも、ななめには1マス進めます" };
 const WHO = { black: "あなた", white: "相手" };
 const GENERIC_PLIES = 3; // 理由を言えない手で見せる、相手の返しの手数
 
-// pos は指す前の局面
-export function describe(pos, usi) {
+const pieceAt = (pos, usi) => pos.board.at(Square.newByUSI(usi));
+const after = (pos, usi) => { const next = pos.clone(); next.doMove(pos.createMoveByUSI(usi)); return next; };
+
+// pos は指す前の局面。past が false なら、これから指す手として言う
+export function describe(pos, usi, past = true) {
   const move = pos.createMoveByUSI(usi);
-  const who = WHO[pos.color], to = squareName(move.to.usi), name = NAMES[move.pieceType];
-  const after = pos.clone();
-  after.doMove(move);
-  const check = after.checked ? "王手。" : "";
-  if (usi[1] === "*") return `${who}：持ち駒の${name}を${to}に打つ。${check}`;
+  const end = past ? "ました。" : "ます。";
+  const to = squareName(move.to.usi), name = NAMES[move.pieceType];
+  const who = `${WHO[pos.color]}は、`;
+  if (usi[1] === "*") return `${who}持ち駒の${name}を${to}に打ち${end}`;
   const from = `${squareName(usi)}の${name}`;
   if (move.capturedPieceType) {
     const owner = pos.color === "black" ? "相手" : "あなた";
-    return `${who}：${from}で、${owner}の${to}の${NAMES[move.capturedPieceType]}を取${move.promote ? "って成る" : "る"}。${check}`;
+    return `${who}${from}で、${owner}の${to}の${NAMES[move.capturedPieceType]}を取${move.promote ? "って、成り" : "り"}${end}`;
   }
-  return `${who}：${from}を${to}に動か${move.promote ? "して成る" : "す"}。${check}`;
+  return `${who}${from}を${to}に動か${move.promote ? "して、成り" : "し"}${end}`;
 }
 
 // line を1手ずつ進めた画面を並べる
 const walk = (moves, line) => line.map((usi, i) => {
-  const before = [...moves, ...line.slice(0, i)];
-  return { moves: [...before, usi], text: describe(positionFrom(before), usi) };
+  const before = [...moves, ...line.slice(0, i)], pos = positionFrom(before);
+  const check = after(pos, usi).checked ? `\n王手です。次に${pos.color === "black" ? "相手" : "あなた"}の玉を取るぞ、という手です。` : "";
+  return { moves: [...before, usi], text: describe(pos, usi) + check };
 });
 
 // line の間に先手が取られた駒と取った駒。高い順
@@ -42,55 +51,184 @@ function captures(moves, line) {
   return { lost: sort(taken.white), got: sort(taken.black) };
 }
 const names = (list) => list.map((c) => NAMES[c.type]).join("・");
+const points = (list) => list.map((c) => `${NAMES[c.type]}${pieceValue(c.type)}点`).join("、") || "なし";
+
+const SLOGANS = {
+  land: "動かす先に、相手は来られる？", target: "ねらわれている駒は、ない？", guard: "この駒は、だれかを守っていない？", later: "この駒は、取られない？",
+  mated: "相手に王手されたら、玉は逃げられる？", missedMate: "王手できる手は、ない？", take: "取れる駒は、ない？",
+  enter: "相手の駒に、入ってこられない？", promote: "成れる駒は、ない？",
+};
+const slogan = (moves, id) => ({ moves, text: `次からの合言葉です。指す前に、心の中で言いましょう。\n「${SLOGANS[id]}」` });
+
+// なぜ取られる形になったか。lost は取られた駒、taker はそれを取った相手の手
+function causeOf(moves, move, lost, taker) {
+  const pos = positionFrom(moves), own = pos.createMoveByUSI(move);
+  const at = squareName(lost.square), who = squareName(taker);
+  const name = NAMES[lost.type], from = taker.slice(0, 2);
+  const direct = lost.i === 1 && taker[1] !== "*";
+  const foe = direct ? `${who}の${NAMES[pieceAt(after(pos, move), from).type]}` : "";
+  if (direct && own.to.usi === lost.square) {
+    return { id: "land", marks: { [lost.square]: "pick", [from]: "missed" },
+      text: `1手もどしました。動かす前に、青いマスを見てみましょう。\n${at}は、相手の${foe}が来られるマスでした。そこへ行ったので、取られました。` };
+  }
+  const there = pieceAt(pos, lost.square);
+  if (there?.color === "black" && there.type === lost.type && !pos.checked && takeable(passed(pos)).includes(lost.square)) {
+    return { id: "target", marks: { [lost.square]: "pick" },
+      text: `1手もどしました。青い駒を見てください。\n${at}の${name}は、このときもう、ねらわれていました。でも、ほかの手を指したので、取られました。` };
+  }
+  const guards = pos.listAttackers(Square.newByUSI(lost.square)).map((s) => s.usi);
+  const moved = move[1] === "*" ? null : `${squareName(move)}の${NAMES[own.pieceType]}`;
+  if (direct && moved && guards.includes(move.slice(0, 2))) {
+    return { id: "guard", marks: { [move.slice(0, 2)]: "pick", [from]: "missed" },
+      text: `1手もどしました。青い駒を見てください。\n${moved}は、${at}の${name}を守っていました。動かしたので、守りがへって、取られました。` };
+  }
+  if (direct && moved && !guards.includes(from)) {
+    return { id: "guard", marks: { [move.slice(0, 2)]: "pick", [from]: "missed" },
+      text: `1手もどしました。青い駒を見てください。\n${moved}は、相手の${foe}を止める「かべ」でした。動かしたので道が開いて、${at}の${name}を取られました。` };
+  }
+  return { id: "later", text: `1手もどしました。\n${at}の${name}は、${lost.i === 1 ? "この手で、取られる形になりました。" : "すぐにではなく、何手か先で取られます。見つけるのがむずかしい失敗です。"}` };
+}
 
 function material(moves, drop) {
   const line = [drop.move, ...drop.line];
-  let shown = null;
+  let shown = null, loss = 0;
   for (let n = 1; n <= 1 + LOSS_PLIES && !shown; n++) {
-    const { played, loss } = exchange(moves, line, n);
-    if (loss >= LOSS_MIN) shown = played;
+    const e = exchange(moves, line, n);
+    if (e.loss >= LOSS_MIN) { shown = e.played; loss = e.loss; }
   }
   if (!shown) return null;
   const { lost, got } = captures(moves, shown);
+  const [key] = lost, at = squareName(key.square), name = NAMES[key.type], taker = shown[key.i];
   const title = got.length === 0 ? `${names(lost)}をただで取られた` : `${names(lost)}を取られた（代わりに取れたのは${names(got)}）`;
-  const [{ square, i }] = lost;
-  const own = positionFrom(moves).createMoveByUSI(drop.move);
-  let cause = `この手のあと、${squareName(square)}の駒を取られる流れになりました。`;
-  if (i === 1 && own.to.usi === square) cause = "動かした先が、相手の駒が来られるマスでした。";
-  else if (threatenedPieces(positionFrom(moves), "black").includes(square)) cause = `${squareName(square)}の駒は、この手の前から取られそうだったのに、そのままにしました。`;
-  return { title, line: shown.slice(1), cause };
+
+  const steps = walk([...moves, drop.move], shown.slice(1));
+  const taken = steps[key.i - 1];
+  taken.text = `${describe(positionFrom(taken.moves.slice(0, -1)), taker)}\n取られた${name}は、相手の持ち駒になります。あとで、相手に使われてしまいます。`;
+  const before = taken.moves.slice(0, -1), type = pieceAt(positionFrom(before), taker.slice(0, 2)).type;
+  steps.splice(key.i - 1, 0, { moves: before, marks: { [taker.slice(0, 2)]: "missed", [key.square]: "pick" },
+    text: `赤い駒を見てください。相手の${squareName(taker)}の${NAMES[type]}です。\n${NAMES[type]}は、${HOW[type]}。\nだから、あなたの${at}の${name}まで来られます。` });
+
+  const end = [...moves, ...shown];
+  if (shown.length - 1 === key.i && !legalMoves(positionFrom(end)).some((m) => m.slice(2, 4) === key.square)) {
+    steps.push({ moves: end, marks: { [key.square]: "missed" }, text: `取り返せるか、見てみましょう。\n${at}に行けるあなたの駒は、ひとつもありません。だから、取り返せません。` });
+  }
+  steps.push({ moves: end, text: `駒の強さの点で、くらべます。\n取られた駒：${points(lost)}\n取った駒：${points(got)}\nあわせて、${loss}点の損です。` });
+  return { title, steps, cause: causeOf(moves, drop.move, key, taker) };
 }
 
 const mated = (moves) => legalMoves(positionFrom(moves)).length === 0;
 const TITLES = { material: "駒を損する手", mated: "玉が詰まされる手", missedMate: "詰みを見逃した" };
-const TIPS = {
-  material: "次からは、指す前に「この駒は取られないか」を見ましょう。",
-  mated: "次からは、指す前に、相手の次の王手と自分の玉の逃げ道を見ましょう。",
-  missedMate: "次からは、相手の玉の近くに駒があるとき、王手できる手を全部さがしましょう。",
-};
 
-// moves は悪かった手を指す直前まで。steps を順に見せる
+// 詰んだ局面で、なぜ負けかを言う画面
+function mateStep(moves) {
+  const pos = positionFrom(moves), who = WHO[pos.color];
+  const king = pos.board.listSquaresByColor(pos.color).find((s) => pos.board.at(s).type === "king").usi;
+  return { moves, marks: { [king]: "missed" },
+    text: `赤い玉を見てください。\n${who}の玉は、どこへ逃げても取られます。王手を止めることもできません。\nこれを「詰み」といいます。${who}の負けです。` };
+}
+
+// 得して取れる駒を取らなかった手。かわりの手がその駒を取る手のときだけ言う
+function untaken(moves, drop) {
+  const [usi] = drop.best;
+  const pos = positionFrom(moves);
+  const move = usi && pos.createMoveByUSI(usi);
+  if (!move?.capturedPieceType || usi === drop.move || exchangeGain(pos, move.to.usi) < LOSS_MIN) return null;
+  const name = NAMES[move.capturedPieceType], mine = NAMES[move.pieceType], square = move.to.usi;
+  return { title: `${name}を取れたのに、取らなかった`, steps: [
+    { moves, marks: { [usi.slice(0, 2)]: "pick", [square]: "missed" },
+      text: `1手もどしました。赤い駒は、相手の${squareName(square)}の${name}です。\nあなたの${squareName(usi)}の${mine}は、${HOW[move.pieceType]}。だから、取りに行けました。` },
+    { moves: [...moves, usi], text: `こうすれば、${name}を取れました。\n${name}は${pieceValue(move.capturedPieceType)}点です。取った駒は、あなたの持ち駒になって、あとで使えます。` },
+    slogan(moves, "take")] };
+}
+
+// 手順の中で、条件に合う最初の手の番号。なければ -1
+const firstMove = (moves, line, test) => line.slice(0, 1 + LOSS_PLIES).findIndex((usi, i) => {
+  const pos = positionFrom([...moves, ...line.slice(0, i)]);
+  return test(pos.createMoveByUSI(usi), after(pos, usi));
+});
+const total = (loss) => (loss > 0 ? `${loss}点の損` : loss < 0 ? `${-loss}点の得` : "損も得もなし");
+
+// 駒をすぐ取られるのでも詰みでもない手を、かわりの手の手順と見くらべて説明する。
+// 点が下がった理由のすべてとは限らないので「理由の1つ」と言う
+function compare(moves, drop) {
+  const { best } = drop, mine = [drop.move, ...drop.line];
+  if (best.length === 0) return null;
+  const back = (text) => ({ moves, text: `1手もどしました。よくない理由の1つを、見てみましょう。\n${text}` });
+  const my = exchange(moves, mine, 1 + LOSS_PLIES), other = exchange(moves, best, 1 + LOSS_PLIES);
+
+  if (my.loss - other.loss >= LOSS_MIN && other.loss < 0) {
+    let n = 1;
+    while (exchange(moves, best, n).loss > other.loss) n++;
+    const { played } = exchange(moves, best, n), { lost, got } = captures(moves, played);
+    return { title: `${NAMES[got[0].type]}を取るチャンスをのがした`, steps: [back("かわりの手を指すと、駒を得できました。"), ...walk(moves, played),
+      { moves: [...moves, ...played], text: `取った駒：${points(got)}\n取られた駒：${points(lost)}\nあわせて、${total(other.loss)}でした。` }, slogan(moves, "take")] };
+  }
+  const enters = (color) => (move) => move.promote && move.color === color;
+  const enemy = firstMove(moves, mine, enters("white"));
+  if (enemy > 0 && firstMove(moves, best, enters("white")) < 0) {
+    const line = mine.slice(0, enemy + 1), pos = positionFrom([...moves, ...line]), usi = line.at(-1);
+    const was = positionFrom([...moves, ...line.slice(0, -1)]).createMoveByUSI(usi).pieceType, now = pieceAt(pos, usi.slice(2, 4)).type;
+    const steps = walk([...moves, drop.move], line.slice(1));
+    steps.push({ moves: [...moves, ...line], marks: { [usi.slice(2, 4)]: "missed" },
+      text: `赤い駒を見てください。${NAMES[was]}が成って、${NAMES[now]}になりました。\n${NAMES[now]}は、${HOW[now]}。` }, { moves: [...moves, ...line], marks: { [usi.slice(2, 4)]: "missed" },
+      text: "あなたの陣地で、相手の駒が前より強くなりました。近くの駒や玉が、ねらわれやすくなります。\nこれが、よくない理由の1つです。" });
+    return { title: `相手の${NAMES[was]}に成りこまれる手`, steps: [...steps, alternative(moves, drop), slogan(moves, "enter")] };
+  }
+  if (my.loss - other.loss >= 2) {
+    const steps = walk([...moves, drop.move], my.played.slice(1)), { lost, got } = captures(moves, my.played);
+    steps.push({ moves: [...moves, ...my.played], text: `取られた駒：${points(lost)}\n取った駒：${points(got)}\nあわせて、${total(my.loss)}です。` },
+      { moves: [...moves, ...my.played], text: `かわりの手なら、同じくらい進んでも、${total(other.loss)}でした。\nこの差が、よくない理由の1つです。` });
+    return { title: "かわりの手より、駒で損をする手", steps: [...steps, alternative(moves, drop), slogan(moves, "later")] };
+  }
+  const checks = (_, next) => next.checked && next.color === "black";
+  const check = firstMove(moves, mine, checks);
+  if (check > 0 && check <= GENERIC_PLIES && firstMove(moves, best, checks) < 0) {
+    const steps = walk([...moves, drop.move], mine.slice(1, check + 1));
+    steps.push({ moves: steps.at(-1).moves, text: "王手をされると、玉を助ける手しか指せません。\nそのあいだ、あなたのやりたいことができません。これが、よくない理由の1つです。" });
+    return { title: "玉が王手される手", steps: [...steps, alternative(moves, drop), slogan(moves, "mated")] };
+  }
+  const own = firstMove(moves, best, enters("black"));
+  if (own >= 0 && firstMove(moves, mine, enters("black")) < 0) {
+    const line = best.slice(0, own + 1), usi = line.at(-1);
+    const was = positionFrom([...moves, ...line.slice(0, -1)]).createMoveByUSI(usi).pieceType, now = pieceAt(positionFrom([...moves, ...line]), usi.slice(2, 4)).type;
+    return { title: `${NAMES[was]}が成るチャンスをのがした`, steps: [back(`かわりの手を指すと、${NAMES[was]}が成れました。`), ...walk(moves, line),
+      { moves: [...moves, ...line], marks: { [usi.slice(2, 4)]: "pick" }, text: `青い駒を見てください。${NAMES[was]}が成って、${NAMES[now]}になりました。\n${NAMES[now]}は、${HOW[now]}。前より強くなります。` }, slogan(moves, "promote")] };
+  }
+  return null;
+}
+
+function alternative(moves, drop, more = "") {
+  const pos = positionFrom(moves), [usi] = drop.best;
+  return { moves: [...moves, usi], text: `かわりに、こう指せました。\n${describe(pos, usi, false)}${more}` };
+}
+
+// moves は悪かった手を指す直前まで。1画面に1つのことだけを話し、順に見せる
 export function explain(moves, drop) {
   const { ply, move, kind } = drop;
-  const found = kind === "material" ? material(moves, drop) : null;
-  const title = found?.title ?? TITLES[kind] ?? "もっと良い手があった";
-  const first = { moves: [...moves, move], text: `${ply + 1}手目に、あなたが指した手です。\n${describe(positionFrom(moves), move)}` };
-  const best = walk(moves, drop.best);
+  const first = { moves: [...moves, move], text: `これが、${ply + 1}手目の、あなたの手です。\n${describe(positionFrom(moves), move)}` };
 
   if (kind === "missedMate") {
-    if (best.length > 0 && mated(best.at(-1).moves)) best.at(-1).text += "\nこれで相手の玉は詰みです。";
-    return { title, steps: [first, { moves, text: "1手もどします。じつは、ここから王手を続けて相手の玉を詰ませました。" }, ...best, { moves, text: TIPS[kind] }] };
+    const best = walk(moves, drop.best);
+    if (best.length > 0 && mated(best.at(-1).moves)) best.push(mateStep(best.at(-1).moves));
+    return { title: TITLES[kind], steps: [first, { moves, text: "1手もどしました。\nじつは、ここで勝てました。王手をして、相手の玉を詰ませる手があったのです。" }, ...best, slogan(moves, kind)] };
   }
+  const missed = kind ? null : untaken(moves, drop) ?? compare(moves, drop);
+  if (missed) return { title: missed.title, steps: [first, ...missed.steps] };
 
-  const line = found?.line ?? (kind === "mated" ? drop.line : drop.line.slice(0, GENERIC_PLIES));
-  const replies = walk([...moves, move], line);
-  const last = replies.at(-1);
-  if (found) last.text += `\n${title}。`;
-  else if (kind === "mated" && last && mated(last.moves)) last.text += "\nこれであなたの玉は詰みです。";
-  const why = found?.cause ?? (kind ? "" : "この手が悪い理由は、一言では言えません。かわりの手とくらべてみてください。");
-  const steps = [first, ...replies, { moves, text: `1手もどします。${why}\n${TIPS[kind] ?? ""}`.trim() }];
-  if (best.length > 0) steps.push({ moves: best[0].moves, text: `かわりの手の例です。\n${best[0].text}` });
-  return { title, steps };
+  const found = kind === "material" ? material(moves, drop) : null;
+  const steps = [first, ...(found?.steps ?? walk([...moves, move], kind === "mated" ? drop.line : drop.line.slice(0, GENERIC_PLIES)))];
+  const end = steps.at(-1).moves;
+  if (kind === "mated" && mated(end)) steps.push(mateStep(end));
+  if (found) steps.push({ moves, text: found.cause.text, marks: found.cause.marks });
+  if (kind === "mated") steps.push({ moves, text: "1手もどしました。\nこのとき、あなたの玉はもう、あぶない場所にいました。玉を助ける手が、先に必要でした。" });
+  if (!kind) steps.push({ moves, text: "1手もどしました。\nエンジンは、この手で相手が良くなると見ています。でも、その理由は、盤だけからは言いきれません。" });
+  if (drop.best.length > 0) {
+    const [usi] = drop.best, pos = positionFrom(moves);
+    const safe = kind === "material" && takeable(after(pos, usi)).length === 0 ? "\nこの手のあと、すぐにただで取られる駒はありません。" : "";
+    steps.push(alternative(moves, drop, safe));
+  }
+  if (kind) steps.push(slogan(moves, found?.cause.id ?? (kind === "mated" ? "mated" : "later")));
+  return { title: found?.title ?? TITLES[kind] ?? "もっと良い手があった", steps };
 }
 
 // ドリルを解く前の説明。レベルが上がるほど、教えることを減らす
@@ -98,6 +236,6 @@ export function hint(level, drill, drop) {
   if (level >= 5) return "";
   const goal = { material: "駒を損しない手", mated: "玉が詰まされない手", missedMate: "相手の玉を詰ませる手" }[drill.kind];
   if (level >= 3) return `${goal}をさがしてください。`;
-  const past = drop?.line ? `前はここで「${describe(positionFrom(drill.moves), drop.move).slice(4).split("。")[0]}」と指して、「${explain(drill.moves, drop).title}」になりました。\n` : "";
+  const past = drop?.line ? `前はここで、${describe(positionFrom(drill.moves), drop.move)}\nその結果は「${explain(drill.moves, drop).title}」でした。\n` : "";
   return `${past}今度は、${goal}をさがしてください。`;
 }

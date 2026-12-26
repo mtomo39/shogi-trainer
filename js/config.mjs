@@ -8,7 +8,6 @@ export const MATE_MAX = 3; // 扱う詰みの手数
 export const LOSS_MIN = 3; // 駒損とみなす点数
 export const LOSS_PLIES = 5; // 駒損を数える手数
 export const OK_GAP = 100; // 最善手との差がこれ以内なら正解
-export const PUNISH_PLIES = 3; // 咎め方を見せる手数
 export const DAILY_MAX = 5;
 export const INTERVALS = [0, 1, 3, 7, 14]; // 回ごとの日数
 export const MAX_PLIES = 300;

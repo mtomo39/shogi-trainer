@@ -1,4 +1,4 @@
-import { ASK_LEVEL_MAX, CANDIDATES, LEVEL_GAMES, OPPONENT_NODES, PUNISH_PLIES, QUIZ_COUNT } from "./config.mjs";
+import { ASK_LEVEL_MAX, CANDIDATES, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT } from "./config.mjs";
 import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
@@ -9,14 +9,14 @@ import { CONCEPTS, makeQuiz } from "./coach.mjs";
 import { diagnose } from "./diagnose.mjs";
 import { judgeLevel, LEVEL_MAX } from "./level.mjs";
 import { chooseMove } from "./opponent.mjs";
-import { gameEnd, legalMoves, positionFrom } from "./rules.mjs";
+import { gameEnd, legalMoves, playable, positionFrom } from "./rules.mjs";
+import { matesWithin } from "./score.mjs";
 import { needsExport, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint } from "./teach.mjs";
 
 const NO_ASSIST = { attacks: false, threatened: false };
 const FULL_ASSIST = { attacks: true, threatened: true };
 const GOOD = { material: "この手なら、大きな駒損はありません。", mated: "この手なら、すぐには詰まされません。", missedMate: "この手から、相手の玉を詰ませられます。" };
-const BAD = { material: "これがあなたの損になる流れです。取られない手をさがしましょう。", mated: "あなたの玉があぶない流れです。玉を守る手をさがしましょう。", missedMate: "この手では詰みを逃します。王手できる手をさがしましょう。" };
 const OFFER = { material: "今の手は、駒を損しそうです。", mated: "今の手だと、あなたの玉が詰まされそうです。", missedMate: "今、相手の玉を詰ませる手がありました。" };
 const RESULTS = { win: "あなたの勝ち", lose: "あなたの負け", draw: "引き分け" };
 const REASONS = { mate: "詰み", repetition: "千日手", maxMoves: "手数の上限" };
@@ -404,8 +404,8 @@ function result(g, addedCount = 0) {
 // 説明を1画面ずつ見せる。back は最初の画面の「戻る」、ending は最後の画面のボタン
 function playSteps(t, moves, { title, steps }, back, ending) {
   function step(i) {
-    const { moves: at, text } = steps[i];
-    t.show({ pos: positionFrom(at), canMove: false, assist: NO_ASSIST, lastMove: at.at(-1), arrow: at.length !== moves.length });
+    const { moves: at, text, marks } = steps[i];
+    t.show({ pos: positionFrom(at), canMove: false, assist: NO_ASSIST, lastMove: at.at(-1), arrow: !marks && at.length !== moves.length, marks });
     t.say(title, `説明 ${i + 1} / ${steps.length}`);
     t.talk(text);
     if (i === steps.length - 1) t.buttons(...ending);
@@ -511,7 +511,7 @@ function problem(queue, index) {
     if (!record(correct)) return;
     if (!correct) {
       missed = true;
-      return punish(moves, after.pv.slice(0, PUNISH_PLIES), 0);
+      return showWhy(usi, after);
     }
     const now = store.state.drills.find((d) => d.id === drill.id);
     t.talk(`${talkMove(moves)}\n${GOOD[drill.kind]}`);
@@ -519,14 +519,11 @@ function problem(queue, index) {
     t.buttons(next());
   }
 
-  // 相手の咎め方を1手ずつ見せる
-  function punish(moves, line, step) {
-    view(moves);
-    t.say("不正解", "この手がなぜ悪いか");
-    t.talk(`${talkMove(moves)}\n${step === 0 ? "こう指すとどうなるか、「次へ」で見ましょう。" : step === line.length ? BAD[drill.kind] : ""}`);
-    t.buttons(step < line.length
-      ? btn("次へ", () => punish([...moves, line[step]], line, step + 1), "main")
-      : btn("もう一度指す", ask, "main"));
+  // なぜだめかを、振り返りと同じ形で説明する。答えは言わない
+  function showWhy(usi, after) {
+    const kind = matesWithin(after.score, MATE_MAX) ? "mated" : drill.kind === "mated" ? null : drill.kind;
+    const why = explain(drill.moves, { ply: drill.moves.length, move: usi, kind, best: [], line: playable([...drill.moves, usi], after.pv) });
+    playSteps(t, drill.moves, { ...why, title: `不正解：${why.title}` }, ask, [btn("もう一度指す", ask, "main")]);
   }
 
   async function answer() {
