@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { analyzeGame } from "../js/analyze.mjs";
+
+const game = (o) => ({ id: "g", startedAt: "", moves: [], assist: false, result: "lose", by: "resign", evals: [], drops: null, ...o });
+function fakeEngine(failAt = Infinity) {
+  const seen = [];
+  return {
+    seen,
+    async search(moves) {
+      if (seen.length >= failAt) throw new Error("止まった");
+      seen.push(moves.length);
+      return { best: "x", lines: [{ score: { cp: 0 }, pv: Array(20).fill("7g7f") }] };
+    },
+  };
+}
+const three = ["7g7f", "3c3d", "2g2f"];
+
+test("途中から再開する", async () => {
+  const e = fakeEngine(), steps = [];
+  const done = { score: { cp: 0 }, pv: [] };
+  const g = game({ moves: three, evals: [done, done] });
+  await analyzeGame(g, e, (...s) => steps.push(s));
+  assert.deepEqual(e.seen, [2, 3]);
+  assert.deepEqual(steps, [[3, 4], [4, 4]]);
+  assert.deepEqual(g.drops, []);
+  assert.ok(g.evals.every((x) => x.pv.length === 0));
+});
+test("0手の投了でも終わる", async () => {
+  const g = game();
+  await analyzeGame(g, fakeEngine(), () => {});
+  assert.deepEqual(g.drops, []);
+});
+test("途中で例外が出ても、そこまでの evals は残る", async () => {
+  const g = game({ moves: three });
+  await assert.rejects(analyzeGame(g, fakeEngine(2), () => {}));
+  assert.equal(g.evals.length, 2);
+  assert.equal(g.drops, null);
+});
+test("詰んで終わった局面は探索しない", async () => {
+  const win = "8g8f 3c3d 4i5h 2b7g 8i7g 7a6b B*2d 2c2d 5i4i B*3h 2h3h 8b9b B*4b 5a5b 4b5a+ 6a5a 1i1h B*9h 5h5i 1c1d 7i6h 4a3b 8f8e 9h7f 2g2f 2d2e 3h4h 7f6g 6h6g 3a4b B*6a 5a6a 5i5h B*1f 1g1f 8c8d B*4a 5b4a 4h2h 1d1e 8h7i B*3h 2h3h 7c7d B*5b 4a5a 7i6h 6a7b 5b4a+ 5a6a 4a5b 6a7a 7g6e 2a1c 5b6b 7a8b S*7a 8b8c 6b8d".split(" ");
+  const done = { score: { cp: 0 }, pv: [] }, e = fakeEngine();
+  const g = game({ moves: win, evals: Array(win.length).fill(done) });
+  await analyzeGame(g, e, () => {});
+  assert.deepEqual(e.seen, []);
+  assert.deepEqual(g.evals.at(-1), { score: { mate: 0, win: false }, pv: [] });
+});
