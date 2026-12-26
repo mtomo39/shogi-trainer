@@ -1,11 +1,12 @@
 // 棒銀練習の判定。目標の形、相手の守り方、止める手、成功を、画面なしで決める
 import { spotBlunder } from "./analyze.mjs";
 import { judgeMove } from "./blunder.mjs";
+import { squareName } from "./board.mjs";
 import { targetQuiz } from "./coach.mjs";
 import { ANALYSIS_MS, BOGIN_CANDIDATES, BOGIN_GAIN, BOGIN_NODES, BOGIN_PLAN_GAP } from "./config.mjs";
 import { balance, gameEnd, legalMoves, passed, positionFrom, takeable } from "./rules.mjs";
 import { toCp } from "./score.mjs";
-import { describe, explain } from "./teach.mjs";
+import { describe, explain, NAMES } from "./teach.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 
 // moves は、試す順に並べる
@@ -40,6 +41,37 @@ export function nextGoal(pos) {
   if (foe("3c", "bishop") || foe("3c", "silver")) return "file3";
   return "file2";
 }
+
+// 目標を画面で言うときの名前、理由、示すマス
+export function tell(pos, goal) {
+  const { name, why, squares } = GOALS[goal];
+  if (goal !== "defend") return { name, why, squares };
+  const risky = threats(pos);
+  if (pos.checked) return { name, why: "王手されています。玉を助けます。", squares: risky };
+  if (risky.length > 0) {
+    const list = risky.slice(0, 2).map((s) => `${squareName(s)}の${NAMES[at(pos, s).type]}`).join("と");
+    return { name, why: `あなたの${list}が、ねらわれています。`, squares: risky };
+  }
+  if (is(pos, "8f", "white", "pawn")) return { name, why: "8筋に、相手の歩が来ています。", squares: ["8f"] };
+  return { name: "今は攻めない", why: "今は、攻めると損をします。先に、ほかの手を指します。", squares: [] };
+}
+
+// ---- 言葉の説明 ----
+
+const file = (n) => [..."abcdefghi"].map((r) => n + r);
+export const WORDS = {
+  square: { title: "マスの呼び方", test: /[1-9][一二三四五六七八九]/, marks: ["7h"],
+    text: "「7八」は、盤の上の数字の7と、右の漢字の八が交わるマスです。緑のマスが7八です。" },
+  file2: { title: "2筋", test: /2筋/, marks: file("2"),
+    text: "たての列を「筋」といいます。盤の上の数字が2の列が、2筋です。初めに、あなたの飛車がいる列です。" },
+  file3: { title: "3筋", test: /3筋/, marks: file("3"), text: "盤の上の数字が3の列です。2筋のとなりです。" },
+  file8: { title: "8筋", test: /8筋/, marks: file("8"), text: "盤の上の数字が8の列です。初めに、相手の飛車がいる列です。" },
+  promote: { title: "成る", test: /成/, marks: [..."123456789"].flatMap((n) => file(n).slice(0, 3)),
+    text: "緑の3段が、相手の陣地です。ここに入ると、駒を裏返して強くできます。これを「成る」といいます。飛車は、成ると龍になります。" },
+};
+export const wordsIn = (text) => Object.keys(WORDS).filter((id) => WORDS[id].test.test(text));
+
+// ---- 成功 ----
 
 // 棒銀が決まったか。moves は相手が指し終えたところまで（詰ませたときは自分の手まで）。
 // file3 は、評価が互角以上かを呼ぶ側でも確かめる

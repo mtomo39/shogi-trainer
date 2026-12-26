@@ -1,8 +1,9 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { achieved, findStop, foeMove, GOALS, guide, makePlan, nextGoal, SEARCH, threats } from "../js/bogin.mjs";
+import { achieved, findStop, foeMove, GOALS, guide, makePlan, nextGoal, SEARCH, tell, threats, WORDS, wordsIn } from "../js/bogin.mjs";
 import { Engine } from "../js/engine.mjs";
+import { describe } from "../js/teach.mjs";
 import { balance, positionFrom } from "../js/rules.mjs";
 
 const real = new Engine(createRequire(import.meta.url)("../engine/yaneuraou.k-p.js"));
@@ -128,4 +129,31 @@ test("どの相手も、飛車を横へ動かさない", () => {
   for (const foe of ["open", "gold", "solid"]) {
     assert.equal(foeMove(split("2g2f 8c8d 2f2e 8d8e 2e2d"), foe, [], [line("8b2b", 50), line("8b8d", 10)]), "8b8d", foe);
   }
+});
+
+const rows = (text) => text.split("\n").reduce((n, l) => n + Math.ceil([...l].length / 25), 0); // 1行に25字
+test("言葉は、文の中から見つける", () => {
+  assert.deepEqual(wordsIn("歩を2五へ"), ["square"]);
+  assert.deepEqual(wordsIn("3筋を攻める"), ["file3"]);
+  assert.deepEqual(wordsIn("2筋で成ります"), ["file2", "promote"]);
+  assert.deepEqual(wordsIn("次の目標"), []);
+});
+test("言葉の説明も、目標の説明と指す手も、4行に収まる", () => {
+  for (const { title, text, marks } of Object.values(WORDS)) {
+    assert.ok(rows(text) <= 4, title);
+    assert.ok(marks.length > 0, title);
+  }
+  const m = split("2g2f 8c8d 2f2e 7c7d 2e2d 2c2d 2h2d 1c1d");
+  const longest = describe(positionFrom(m), "2d2c+", false);
+  for (const [id, { why }] of Object.entries(GOALS)) assert.ok(rows(`${why}\n${longest}`) <= 4, id);
+  assert.equal(WORDS.file2.marks.length, 9);
+  assert.equal(WORDS.promote.marks.length, 27);
+});
+test("先に受ける理由を、盤に合わせて言う", () => {
+  const say = (text, goal = "defend") => tell(positionFrom(split(text)), goal);
+  assert.deepEqual(say("7g7f 3c3d 5g5f 2b8h+ 7i8h B*7g"), { name: "先に受ける", why: "王手されています。玉を助けます。", squares: ["5i"] });
+  assert.match(say("2g2f 8c8d 2f2e 8d8e 3i3h 8e8f").why, /8筋に、相手の歩が来ています/);
+  assert.match(say("2g2f 3c3d 7g7f 2b8h+").why, /ねらわれています/);
+  assert.equal(say("2g2f 8c8d").name, "今は攻めない");
+  assert.deepEqual(say("", "pawn"), { name: "歩を2五へ", why: GOALS.pawn.why, squares: ["2e"] });
 });

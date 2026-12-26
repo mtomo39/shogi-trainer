@@ -2,6 +2,8 @@ import { ASK_LEVEL_MAX, CANDIDATES, CAUSES_MAX, LEVEL_GAMES, MATE_MAX, OPPONENT_
 import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
+import { createBogin } from "./bogin-view.mjs";
+import { status } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
 import { ensureIsolated } from "./isolate.mjs";
@@ -52,7 +54,7 @@ function show(name, ...children) {
 // 盤のある画面は高さに余りがないので、保存の失敗は上の行に出す（table の say）
 function drawNotice() {
   const el = app.querySelector(".notice");
-  const onBoard = ["game", "drill", "teach", "quiz"].includes(app.dataset.screen);
+  const onBoard = ["game", "drill", "teach", "quiz", "bogin"].includes(app.dataset.screen);
   el.textContent = onBoard ? "" : [store?.full && "保存できませんでした。書き出してください", notice].filter(Boolean).join(" ");
   el.hidden = !el.textContent;
 }
@@ -237,10 +239,13 @@ function home() {
   const count = todaysDrills(state.drills, today()).length;
   const past = state.games.findLast((g) => g.drops);
   const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => importFile(file) });
+  const learned = status(state.bogin, today()) === "passed";
   show("home",
     h("h1", {}, "将棋トレーナー"),
+    learned ? null : bogin.card(),
     levelCard(),
-    state.current ? btn("続きから", () => game(), "main") : btn(`レベル${level().level}の相手と対局する`, startGame, "main"),
+    state.current ? btn("続きから", () => game(), "main") : btn(`レベル${level().level}の相手と対局する`, () => startGame(), "main"),
+    learned ? bogin.card() : null,
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
     count > 0 ? btn(`今日のドリル（${count}問）`, () => drills(), "main") : null,
     past ? btn("前の対局で悪かった手を見る", () => result(past)) : null,
@@ -254,12 +259,15 @@ function home() {
     file);
 }
 
-function startGame() {
+function startGame(moves = [], rated = { level: level().level }) {
   store.state.firstUsed ??= today();
-  store.state.current = { id: String(Date.now()), startedAt: new Date().toISOString(), moves: [], assist: false,
-    level: level().level, result: null, by: null, evals: [], drops: null };
+  store.state.current = { id: String(Date.now()), startedAt: new Date().toISOString(), moves, assist: false,
+    ...rated, result: null, by: null, evals: [], drops: null };
   if (save()) game();
 }
+
+// 練習の局面から、ふつうの対局として続ける。途中から始めるので level を付けず、レベルの判定に数えない
+const continueGame = (moves) => startGame(moves, {});
 
 function exportFile() {
   let text;
@@ -322,6 +330,7 @@ function table(name, onHome) {
 // asked は、説明を見るかをもう訊いた手数。同じ手で二度訊かない
 function game(asked = 0) {
   const current = store.state.current;
+  const strength = current.level ?? level().level; // 練習の続きには level がない
   const t = table("game", home);
   let assist = false;
 
@@ -376,8 +385,8 @@ function game(asked = 0) {
     let usi, drop = null;
     try {
       const { lines } = await engine.search(current.moves, { nodes: OPPONENT_NODES, multipv: CANDIDATES });
-      usi = chooseMove(positionFrom(current.moves), lines, current.level);
-      if (current.level <= ASK_LEVEL_MAX && asked !== current.moves.length) drop = await spotBlunder(current.moves, lines[0], engine);
+      usi = chooseMove(positionFrom(current.moves), lines, strength);
+      if (strength <= ASK_LEVEL_MAX && asked !== current.moves.length) drop = await spotBlunder(current.moves, lines[0], engine);
     } catch {
       if (t.id === visit) t.engineFailed(reply);
       return;
@@ -612,6 +621,11 @@ function problem(queue, index) {
 
   intro();
 }
+
+// ---- 棒銀練習 ----
+
+const bogin = createBogin({ h, btn, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
+  state: () => store.state, isCurrent: (id) => id === visit });
 
 // ---- 起動 ----
 
