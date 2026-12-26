@@ -27,3 +27,28 @@ button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-
 
 .promote { position: absolute; inset: 0; margin: auto; width: 260px; height: 84px; display: flex; gap: 12px; padding: 12px; background: #fff; border: 2px solid #4b3a1c; border-radius: 12px; }
 .promote button { flex: 1; border: 0; border-radius: 10px; background: #1a73e8; color: #fff; font-size: 18px; font-weight: 700; }
+
+h1 { font-size: 20px; margin: 0; }
+.notice { margin: 0; padding: 8px 12px; background: #fff1c9; border-bottom: 1px solid #d9b54a; font-size: 14px; }
+.warn { color: #8a4b00; }
+[data-screen="home"], [data-screen="result"], [data-screen="stale"], [data-screen="blocked"] { font-size: 15px; line-height: 1.6; }
+#app:not([data-screen="game"], [data-screen="drill"]) { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+#app:not([data-screen="game"], [data-screen="drill"]) p, ul { margin: 0; }
+ul { padding-left: 1.2em; }
+
+button:not(.cell, .piece, .promote button) { min-height: 46px; padding: 0 12px; border: 0; border-radius: 10px; background: #ddd6c6; font-size: 15px; }
+button.main:not(.cell) { background: #1a73e8; color: #fff; font-size: 17px; font-weight: 700; }
+button:disabled:not(.cell, .piece) { opacity: .45; }
+.row { display: flex; gap: 8px; }
+.row > button { flex: 1; }
+
+.top { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 6px; }
+.top button:not(.cell) { min-height: 34px; padding: 0 8px; font-size: 13px; }
+.title { flex: 1; min-width: 0; line-height: 1.25; }
+.title b, .title small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title b { font-size: 15px; }
+.title small { font-size: 12px; color: #6a4a16; }
+.side { font-size: 13px; }
+.bar { display: flex; gap: 8px; height: 58px; padding: 6px 8px; }
+.bar > button { flex: 1; }
+.bar > .main { flex: 2; }

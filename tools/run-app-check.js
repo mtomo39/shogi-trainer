@@ -33,22 +33,203 @@ const tap = async (page, selector) => { await page.waitForSelector(selector, { t
 const sq = (s) => `[data-sq="${s}"]`;
 const list = (page, selector) => page.$$eval(selector, (es) => es.map((e) => e.dataset.sq));
 
-check("盤: 駒を選ぶと行き先が出る", async ({ context, url }) => {
+const button = async (page, text, timeout = 5000) => {
+  const handle = await page.waitForFunction((t) => [...document.querySelectorAll("button")].find((b) => !b.disabled && b.textContent.trim() === t), { timeout }, text)
+    .catch(() => { throw new Error(`ボタンがない: ${text}`); });
+  await handle.evaluate((b) => b.click());
+};
+const see = (page, text, timeout = 5000) => page.waitForFunction((t) => document.body.innerText.includes(t), { timeout }, text)
+  .catch(async () => { throw new Error(`「${text}」が出ない。画面: ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 200)}`); });
+const screen = (page, name) => page.waitForSelector(`#app[data-screen="${name}"]`, { timeout: 5000 });
+const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("shogi-trainer")));
+const seed = async (page, state) => {
+  await page.evaluate((s) => localStorage.setItem("shogi-trainer", JSON.stringify(s)), {
+    version: 1, rev: 0, current: null, games: [], drills: [], firstUsed: null, lastExport: null, ...state });
+  await page.reload();
+  await ready(page);
+};
+const play = async (page, from, to) => { await tap(page, sq(from)); await tap(page, sq(to)); await button(page, "指す"); };
+const fits = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) <= 553, "縦にはみ出す");
+async function startGame(context, url) {
   const page = await open(context, url);
+  await button(page, "対局する");
+  await screen(page, "game");
+  return page;
+}
+const localDate = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const DRILL = { id: "g-2", moves: ["7g7f", "3c3d"], key: "k", kind: "material", bestScore: { cp: 30 }, stage: 0, due: "2026-01-01", graduated: false, history: [] };
+
+check("盤: 駒を選ぶと行き先が出る", async ({ context, url }) => {
+  const page = await startGame(context, url);
   await tap(page, sq("7g"));
   assert.deepEqual(await list(page, ".dest"), ["7f"]);
   await tap(page, sq("7f"));
   assert.deepEqual(await list(page, ".to"), ["7f"]);
 });
 check("盤: 相手の駒は選べない", async ({ context, url }) => {
-  const page = await open(context, url);
+  const page = await startGame(context, url);
   await tap(page, sq("3c"));
   assert.deepEqual(await list(page, ".sel, .dest"), []);
 });
 check("盤: 1マス40px", async ({ context, url }) => {
-  const page = await open(context, url);
+  const page = await startGame(context, url);
   const box = await page.$eval(sq("5e"), (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
   assert.deepEqual(box, [40, 40]);
+});
+
+check("対局: 指すと相手が指し、読み直しても続きから指せる", async ({ context, url }) => {
+  const page = await startGame(context, url);
+  await fits(page);
+  await play(page, "7g", "7f");
+  await see(page, "3手目・あなたの番", 15000);
+  const before = await saved(page);
+  assert.equal(before.current.moves.length, 2);
+  assert.equal(before.current.moves[0], "7g7f");
+  await page.reload();
+  await ready(page);
+  await button(page, "続きから");
+  await see(page, "3手目・あなたの番");
+  assert.equal(await page.$eval(sq("7f"), (e) => e.textContent), "歩");
+});
+check("対局: 相手の番で閉じても、開き直すと相手が指す", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { current: { id: "g", startedAt: "", moves: ["7g7f"], assist: false, result: null, by: null, evals: [], drops: null } });
+  await button(page, "続きから");
+  await see(page, "3手目・あなたの番", 15000);
+});
+check("対局: 補助表示を使った対局に印が付く", async ({ context, url }) => {
+  const page = await startGame(context, url);
+  assert.equal((await saved(page)).current.assist, false);
+  await button(page, "補助 オフ");
+  await page.waitForSelector(".attacked");
+  await button(page, "補助 オン");
+  assert.equal((await saved(page)).current.assist, true);
+});
+check("解析: 投了から結果まで。途中で読み直しても続く", async ({ context, url }) => {
+  const page = await open(context, url);
+  page.on("dialog", (d) => d.accept());
+  const moves = ["7g7f", "3c3d", "8h4d", "2b4d", "2h7h", "4d9i+"]; // 角をタダで取らせる
+  await seed(page, { current: { id: "g", startedAt: "", moves, assist: false, result: null, by: null, evals: [], drops: null } });
+  await button(page, "続きから");
+  await button(page, "投了");
+  await see(page, "解析中 2 / 7", 15000);
+  await page.reload();
+  await ready(page);
+  const kept = (await saved(page)).games[0].evals.length;
+  assert.ok(kept >= 2, `残った評価 ${kept}`);
+  await button(page, "解析の続き");
+  await see(page, "駒損", 20000);
+  await see(page, "3手目");
+  const { games, drills, current } = await saved(page);
+  assert.equal(current, null);
+  assert.equal(games[0].result, "lose");
+  assert.ok(drills.some((d) => d.moves.length === 2 && d.kind === "material"));
+});
+check("解析: 1手も指さない投了でも止まらない", async ({ context, url }) => {
+  const page = await startGame(context, url);
+  page.on("dialog", (d) => d.accept());
+  await button(page, "投了");
+  await see(page, "悪手はなかった", 15000);
+});
+check("ドリル: 不正解、咎め方、解き直し", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { drills: [DRILL] });
+  await button(page, "今日のドリル（1問）");
+  await screen(page, "drill");
+  await see(page, "ここで指す手は？");
+  await fits(page);
+  await play(page, "8h", "4d");
+  await see(page, "不正解", 10000);
+  let [d] = (await saved(page)).drills;
+  assert.deepEqual([d.stage, d.due], [1, localDate(1)]);
+  for (let i = 0; i < 3; i++) await button(page, "次へ");
+  await button(page, "もう一度指す");
+  await see(page, "ここで指す手は？");
+  assert.equal(await page.$eval(sq("8h"), (e) => e.textContent), "角");
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "答えを見る"));
+  await play(page, "2g", "2f");
+  await see(page, "正解", 10000);
+  [d] = (await saved(page)).drills;
+  assert.deepEqual([d.stage, d.history.length], [1, 1]);
+  await button(page, "おわり");
+  await screen(page, "home");
+  await fits(page);
+});
+check("ドリル: 最初から正解、答えを見る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { drills: [DRILL, { ...DRILL, id: "g-3", key: "k2", due: "2026-01-02" }] });
+  await button(page, "今日のドリル（2問）");
+  await play(page, "2g", "2f");
+  await see(page, "正解", 10000);
+  assert.deepEqual((await saved(page)).drills.map((d) => d.stage), [1, 0]);
+  await button(page, "次の問題");
+  await play(page, "8h", "4d");
+  await see(page, "不正解", 10000);
+  for (let i = 0; i < 3; i++) await button(page, "次へ");
+  await button(page, "もう一度指す");
+  await button(page, "答えを見る");
+  await see(page, "答えは", 10000);
+  await button(page, "おわり");
+});
+check("データ: 書き出して読み込む。壊れたファイルは断る", async ({ context, url }) => {
+  const fs = require("fs"), dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "shogi-"));
+  const page = await open(context, url);
+  page.on("dialog", (d) => d.accept());
+  await seed(page, { drills: [DRILL], firstUsed: "2026-01-01" });
+  await see(page, "最後の書き出しから7日以上");
+  const client = await page.createCDPSession();
+  await client.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir, browserContextId: context.id });
+  await button(page, "書き出し");
+  let file;
+  for (let i = 0; i < 50 && !file; i++) { await new Promise((r) => setTimeout(r, 100)); file = fs.readdirSync(dir).find((f) => f.endsWith(".json")); }
+  assert.ok(file, "ファイルができない");
+  file = path.join(dir, file);
+  const bad = path.join(dir, "bad.json");
+  fs.writeFileSync(bad, "こわれている");
+  await seed(page, {});
+  const upload = async (f) => (await page.$("input[type=file]")).uploadFile(f);
+  await upload(bad);
+  await see(page, "読み込めないファイルです");
+  assert.equal((await saved(page)).drills.length, 0);
+  await upload(file);
+  await see(page, "今日のドリル（1問）");
+  assert.deepEqual((await saved(page)).drills, [DRILL]);
+  fs.rmSync(dir, { recursive: true });
+});
+check("データ: 別のタブで更新されたら止める", async ({ context, url }) => {
+  const a = await startGame(context, url);
+  const b = await open(context, url);
+  await button(b, "続きから");
+  await b.bringToFront();
+  await play(b, "7g", "7f");
+  await see(b, "3手目・あなたの番", 15000);
+  await a.bringToFront();
+  await play(a, "2g", "2f");
+  await see(a, "別のタブで更新されました");
+  assert.equal((await saved(a)).current.moves[0], "7g7f");
+  await button(a, "読み直す");
+  await ready(a);
+  await button(a, "続きから");
+  await see(a, "3手目・あなたの番");
+});
+check("データ: 保存できないときは知らせる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("x", "QuotaExceededError"); }; });
+  await button(page, "対局する");
+  await see(page, "保存できませんでした。書き出してください");
+});
+check("盤: 持ち駒が7種類ずつあっても収まる", async ({ context, url }) => {
+  const page = await startGame(context, url);
+  const overflow = await page.evaluate(async () => {
+    const at = (p) => import(new URL(p, location.href).href);
+    const [{ createBoard }, { Position }] = await Promise.all([at("js/board.mjs"), at("vendor/tsshogi/position.mjs")]);
+    const root = document.querySelector(".table");
+    createBoard(root, () => {}).show({ pos: Position.newBySFEN("4k4/9/9/9/9/9/9/9/4K4 b RB2G2S2N2L9Prb2g2s2n2l9p 1"), canMove: true, assist: {} });
+    return [...root.querySelectorAll(".hand")].map((e) => [e.querySelectorAll("button").length, e.scrollWidth <= e.clientWidth]);
+  });
+  assert.deepEqual(overflow, [[7, true], [7, true]]);
+  await fits(page);
 });
 
 // 読み直しが Service Worker の準備より早いと、設定が付かないまま止まることがあった
