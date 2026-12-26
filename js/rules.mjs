@@ -90,10 +90,11 @@ function balance(pos) {
   return sum;
 }
 
-// moves の局面から line を plies 手進めたとき、先手が失う点数
-export function materialLoss(moves, line, plies) {
+// moves の局面から line を plies 手進める。played は実際に進めた手、loss は先手が失う点数
+export function exchange(moves, line, plies) {
   const pos = positionFrom(moves);
   const start = balance(pos);
+  const played = [];
   let last = null;
   for (const [i, usi] of line.entries()) {
     const next = pos.createMoveByUSI(usi);
@@ -101,6 +102,18 @@ export function materialLoss(moves, line, plies) {
     // 数える範囲の最後が駒の取り合いの途中なら、取り返しが終わるまで続ける
     if (i >= plies && !(last.capturedPieceType && next.capturedPieceType && next.to.equals(last.to))) break;
     last = play(pos, usi);
+    played.push(usi);
   }
-  return (start - balance(pos)) / 2; // 取られた駒は相手の持ち駒になるので差は2倍で動く
+  return { played, loss: (start - balance(pos)) / 2 }; // 取られた駒は相手の持ち駒になるので差は2倍で動く
+}
+
+export const materialLoss = (moves, line, plies) => exchange(moves, line, plies).loss;
+
+// 読み筋のうち、指せる手が続く先頭の部分
+export function playable(moves, line) {
+  const pos = positionFrom(moves);
+  const end = line.findIndex((usi) => {
+    try { play(pos, usi); return false; } catch { return true; }
+  });
+  return end < 0 ? line : line.slice(0, end);
 }

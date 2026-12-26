@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeGame } from "../js/analyze.mjs";
+import { analyzeGame, fillLines } from "../js/analyze.mjs";
 
 const game = (o) => ({ id: "g", startedAt: "", moves: [], assist: false, result: "lose", by: "resign", evals: [], drops: null, ...o });
 function fakeEngine(failAt = Infinity) {
@@ -44,4 +44,16 @@ test("詰んで終わった局面は探索しない", async () => {
   await analyzeGame(g, e, () => {});
   assert.deepEqual(e.seen, []);
   assert.deepEqual(g.evals.at(-1), { score: { mate: 0, win: false }, pv: [] });
+});
+test("評価落ちに、代わりの手と、指したあとの手順が残る", async () => {
+  const moves = ["7g7f", "3c3d", "8h4d", "2b4d"];
+  const e = (cp, ...pv) => ({ score: { cp }, pv });
+  const g = game({ moves, evals: [e(0), e(0), e(0, "2g2f", "8c8d"), e(900, "2b4d", "2g2f", "resign"), e(-900)] });
+  await analyzeGame(g, fakeEngine(), () => {});
+  assert.deepEqual(g.drops.map((d) => [d.best, d.line]), [[["2g2f", "8c8d"], ["2b4d", "2g2f"]]]);
+});
+test("手順のない前の版の評価落ちは、調べ直して埋める", async () => {
+  const engine = { search: async (m) => ({ lines: [{ pv: m.length === 2 ? ["2g2f"] : ["2b4d", "win"] }] }) };
+  const d = await fillLines({ moves: ["7g7f", "3c3d", "8h4d"] }, { ply: 2, move: "8h4d", kind: "material" }, engine);
+  assert.deepEqual([d.best, d.line], [["2g2f"], ["2b4d"]]);
 });

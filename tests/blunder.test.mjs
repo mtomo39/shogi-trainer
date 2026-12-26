@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findDrops, judgeMove, pickForDrill } from "../js/blunder.mjs";
+import { findDrops, judgeMove, pickForDrill, pickForReview } from "../js/blunder.mjs";
 
 const m = ["7g7f", "3c3d", "8h4d"];
 const ok = { score: { cp: 30 }, pv: ["2g2f", "8c8d", "2f2e"] };
@@ -38,3 +38,12 @@ test("0手の対局", () => assert.deepEqual(findDrops([], [ok]), []));
 test("詰みを先に、あとは大きい順に3つ", () => assert.deepEqual(
   pickForDrill([{ ply: 0, drop: 900, kind: "material" }, { ply: 2, drop: 10, kind: "missedMate" }, { ply: 4, drop: 5000, kind: null },
     { ply: 6, drop: 400, kind: "material" }, { ply: 8, drop: 500, kind: "material" }]).map((d) => d.ply), [2, 0, 8]));
+test("今のレベルの課題を先にドリルにする", () => {
+  const ds = [["material", 900], ["mated", 800], ["missedMate", 700], ["mated", 600]].map(([kind, drop], ply) => ({ ply, kind, drop }));
+  assert.deepEqual(pickForDrill(ds, "material").map((d) => d.ply), [0, 1, 2]);
+  assert.deepEqual(pickForDrill(ds, "missedMate").map((d) => d.ply), [2, 1, 3]);
+});
+test("振り返りは理由を言えるものを先に3つ選び、指した順に並べる", () => {
+  const ds = [[null, 900], ["material", 400], [null, 1000], ["mated", 300]].map(([kind, drop], ply) => ({ ply, kind, drop }));
+  assert.deepEqual(pickForReview(ds).map((d) => d.ply), [1, 2, 3]);
+});

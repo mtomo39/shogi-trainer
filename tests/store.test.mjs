@@ -114,3 +114,22 @@ test("保存できていない間は full。書き出しただけでは戻らな
   store.save();
   assert.equal(store.full, false);
 });
+test("評価落ちの手順は、指せる手だけ読み込める", () => {
+  const { store } = filled();
+  const [d] = store.state.games[0].drops;
+  Object.assign(d, { best: ["2g2f"], line: ["8c8d"] });
+  assert.ok(parseImport(JSON.stringify(store.state)));
+  d.line = ["7g7f"];
+  assert.throws(() => parseImport(JSON.stringify(store.state)), /評価落ち/);
+  d.line = "x";
+  assert.throws(() => parseImport(JSON.stringify(store.state)), /評価落ち/);
+});
+test("対局のレベルは1から5だけ読み込める", () => {
+  const { store } = filled();
+  store.state.games[0].level = 5;
+  assert.equal(parseImport(JSON.stringify(store.state)).games[0].level, 5);
+  for (const bad of [0, 6, "1.5", null]) {
+    store.state.games[0].level = bad;
+    assert.throws(() => parseImport(JSON.stringify(store.state)), /レベル/);
+  }
+});

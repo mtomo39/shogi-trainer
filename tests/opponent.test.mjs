@@ -34,3 +34,9 @@ test("n手以内の詰み", () => {
   assert.equal(matesWithin({ mate: 1, win: false }, 3), false);
   assert.equal(matesWithin({ cp: 1000 }, 3), false);
 });
+test("段階が低い相手は、ときどきでたらめに指す。いちばん上は指さない", () => {
+  const lines = [L("3c3d", { cp: 0 })];
+  assert.notEqual(chooseMove(p1, lines, 1, () => 0), "3c3d");
+  assert.equal(chooseMove(p1, lines, 1, () => 0.99), "3c3d");
+  assert.equal(chooseMove(p1, lines, 5, () => 0), "3c3d");
+});

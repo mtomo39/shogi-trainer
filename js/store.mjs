@@ -1,4 +1,4 @@
-import { EXPORT_REMIND_DAYS, INTERVALS } from "./config.mjs";
+import { EXPORT_REMIND_DAYS, INTERVALS, OPPONENT_MISS } from "./config.mjs";
 import { addDays } from "./drill.mjs";
 import { positionFrom } from "./rules.mjs";
 
@@ -84,6 +84,7 @@ function checkMoves(moves, what) {
 
 function checkGame(g, playing) {
   check(typeof g?.id === "string" && typeof g.startedAt === "string" && typeof g.assist === "boolean", "対局");
+  check(g.level === undefined || OPPONENT_MISS[g.level - 1] !== undefined, "対局のレベル"); // 前の版の記録にはない
   checkMoves(g.moves, "対局");
   check(playing ? g.result === null : ["win", "lose", "draw"].includes(g.result), "対局の結果");
   check(Array.isArray(g.evals) && g.evals.every((e) => isScore(e?.score) && strings(e.pv)), "対局の評価");
@@ -92,6 +93,10 @@ function checkGame(g, playing) {
   check(g.evals.length === g.moves.length + 1, "対局の評価の数");
   check(Array.isArray(g.drops) && g.drops.every((d) => Number.isInteger(d?.ply) && d.ply >= 0 && d.ply < g.moves.length
     && typeof d.move === "string" && Number.isFinite(d.drop) && (d.kind === null || isKind(d.kind))), "評価落ち");
+  for (const { ply, move, best, line } of g.drops) { // 前の版の記録には best と line がない
+    if (best !== undefined) checkMoves([...g.moves.slice(0, ply), ...(Array.isArray(best) ? best : [null])], "評価落ち");
+    if (line !== undefined) checkMoves([...g.moves.slice(0, ply), move, ...(Array.isArray(line) ? line : [null])], "評価落ち");
+  }
 }
 
 function checkDrill(d) {

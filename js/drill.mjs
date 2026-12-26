@@ -11,10 +11,10 @@ export function addDays(date, n) {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-export function makeDrills(game, existing, today) {
+export function makeDrills(game, existing, today, focus = null) {
   const keys = new Set(existing.map((d) => d.key));
   const result = [];
-  for (const { ply, kind } of pickForDrill(game.drops)) {
+  for (const { ply, kind } of pickForDrill(game.drops, focus)) {
     const moves = game.moves.slice(0, ply);
     const key = positionKey(positionFrom(moves));
     if (keys.has(key)) continue;

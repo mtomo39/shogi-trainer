@@ -7,7 +7,33 @@ const HAND_ORDER = ["rook", "bishop", "gold", "silver", "knight", "lance", "pawn
 const DROP_LETTER = { rook: "R", bishop: "B", gold: "G", silver: "S", knight: "N", lance: "L", pawn: "P" };
 const OWNER = { black: "自分", white: "相手" };
 
-export const squareName = (usi) => usi[0] + "一二三四五六七八九"["abcdefghi".indexOf(usi[1])];
+const RANKS = "一二三四五六七八九";
+export const squareName = (usi) => usi[0] + RANKS["abcdefghi".indexOf(usi[1])];
+
+// 盤の外の数字。マスの名前は読み上げにも入っているので、見た目だけにする
+function ruler(className, text) {
+  const el = document.createElement("div");
+  el.className = className;
+  el.setAttribute("aria-hidden", "true");
+  for (const c of text) {
+    const label = document.createElement("span");
+    label.textContent = c;
+    el.append(label);
+  }
+  return el;
+}
+
+// 動いた元から先への矢印。打った手には出さない
+function arrow(usi) {
+  const at = (s) => [9.5 - Number(s[0]), "abcdefghi".indexOf(s[1]) + 0.5];
+  const [x1, y1] = at(usi), [x2, y2] = at(usi.slice(2));
+  const len = Math.hypot(x2 - x1, y2 - y1), k = (len - 0.35) / len;
+  const box = document.createElement("div");
+  box.className = "arrow";
+  box.innerHTML = `<svg viewBox="0 0 9 9" aria-hidden="true"><defs><marker id="head" viewBox="0 0 4 4" refX="2" refY="2" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L4 2L0 4z"/></marker></defs>
+    <line x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * k}" y2="${y1 + (y2 - y1) * k}" marker-end="url(#head)"/></svg>`;
+  return box;
+}
 
 // 「7六歩」「2四角打」「2二角成」の形。pos は指す前の局面
 export function moveName(pos, usi) {
@@ -118,6 +144,7 @@ export function createBoard(root, onPick) {
       cell.onclick = () => tapSquare(usi);
       el.append(cell);
     }
+    if (view.arrow && lastMove && lastMove[1] !== "*") el.append(arrow(lastMove));
     if (choices.length > 0) {
       const box = document.createElement("div");
       box.className = "promote";
@@ -133,7 +160,10 @@ export function createBoard(root, onPick) {
   }
 
   function render() {
-    root.replaceChildren(handRow("white"), grid(), handRow("black"));
+    const area = document.createElement("div");
+    area.className = "area";
+    area.append(ruler("files", "987654321"), grid(), ruler("ranks", RANKS));
+    root.replaceChildren(handRow("white"), area, handRow("black"));
   }
 
   function clear() {

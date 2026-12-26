@@ -4,7 +4,18 @@ body { margin: 0; background: #f6f3ec; color: #222; font-family: -apple-system, 
 button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 #app { width: 375px; max-width: 100%; margin: 0 auto; }
 
-.board { position: relative; display: grid; grid-template-columns: repeat(9, 40px); grid-auto-rows: 40px; width: 364px; margin: 0 auto; border: 2px solid #4b3a1c; }
+.table { --cell: 40px; }
+.area { display: grid; grid-template: 13px auto / auto 11px; justify-content: center; }
+.files, .ranks { display: flex; color: #4b3a1c; font: 700 11px/13px sans-serif; text-align: center; }
+.files { grid-column: 1; padding: 0 2px; }
+.ranks { grid-area: 2 / 2; flex-direction: column; padding: 2px 0; font-size: 10px; }
+.files span { flex: 1; }
+.ranks span { flex: 1; display: flex; align-items: center; justify-content: center; }
+.board { grid-area: 2 / 1; position: relative; display: grid; grid-template-columns: repeat(9, var(--cell)); grid-auto-rows: var(--cell); width: calc(9 * var(--cell) + 4px); border: 2px solid #4b3a1c; }
+.arrow { position: absolute; inset: 0; pointer-events: none; }
+.arrow svg { display: block; width: 100%; height: 100%; }
+.arrow line { stroke: #1a73e8; stroke-width: .13; opacity: .75; }
+.arrow path { fill: #1a73e8; }
 .cell { padding: 0; border: .5px solid #7b6133; border-radius: 0; background: #e6be74; font: 600 25px/1 "Hiragino Mincho ProN", "Yu Mincho", serif; opacity: 1; }
 .cell span, .piece span { display: inline-block; }
 .cell .white, .piece.white span { transform: rotate(180deg); }
@@ -17,11 +28,11 @@ button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-
 .dest, .to { background: #9fd6ff; }
 .to { box-shadow: inset 0 0 0 3px #1a73e8; }
 
-.hand { display: flex; align-items: center; gap: 3px; height: 46px; padding: 0 6px; font-size: 13px; }
-.hand.white { height: 38px; }
+.hand { display: flex; align-items: center; gap: 3px; height: 40px; padding: 0 6px; font-size: 13px; }
+.hand.white { height: 34px; }
 .hand > span { width: 34px; }
-.piece { position: relative; width: 42px; height: 42px; padding: 0; background: #eccf94; border: 1px solid #a98b50; border-radius: 5px; font: 600 24px/1 "Hiragino Mincho ProN", "Yu Mincho", serif; color: #222; }
-.piece.white { height: 34px; font-size: 20px; }
+.piece { position: relative; width: 42px; height: 38px; padding: 0; background: #eccf94; border: 1px solid #a98b50; border-radius: 5px; font: 600 24px/1 "Hiragino Mincho ProN", "Yu Mincho", serif; color: #222; }
+.piece.white { height: 32px; font-size: 20px; }
 .piece.sel { background: #ffe95e; }
 .piece small { position: absolute; right: 2px; bottom: 1px; font: 700 12px/1 sans-serif; }
 
@@ -32,8 +43,8 @@ h1 { font-size: 20px; margin: 0; }
 .notice { margin: 0; padding: 8px 12px; background: #fff1c9; border-bottom: 1px solid #d9b54a; font-size: 14px; }
 .warn { color: #8a4b00; }
 [data-screen="home"], [data-screen="result"], [data-screen="stale"], [data-screen="blocked"] { font-size: 15px; line-height: 1.6; }
-#app:not([data-screen="game"], [data-screen="drill"]) { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-#app:not([data-screen="game"], [data-screen="drill"]) p, ul { margin: 0; }
+#app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"]) { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+#app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"]) p, ul { margin: 0; }
 ul { padding-left: 1.2em; }
 
 button:not(.cell, .piece, .promote button) { min-height: 46px; padding: 0 12px; border: 0; border-radius: 10px; background: #ddd6c6; font-size: 15px; }
@@ -52,3 +63,22 @@ button:disabled:not(.cell, .piece) { opacity: .45; }
 .bar { display: flex; gap: 8px; height: 58px; padding: 6px 8px; }
 .bar > button { flex: 1; }
 .bar > .main { flex: 2; }
+
+/* 説明を読む画面。盤を小さくして、文章の場所を空ける */
+.talk { height: 84px; margin: 0; padding: 4px 10px; overflow-y: auto; white-space: pre-line; font-size: 14px; line-height: 19px; }
+.talk:empty { display: none; }
+.talk:not(:empty) + .table { --cell: 32px; }
+.talk:not(:empty) + .table .cell { font-size: 21px; }
+.talk:not(:empty) + .table .hand { height: 30px; }
+.talk:not(:empty) + .table .piece { width: 32px; height: 28px; font-size: 19px; }
+
+.card { padding: 12px; background: #fff; border: 1px solid #d8ceb8; border-radius: 12px; }
+.card b { display: block; font-size: 17px; }
+.steps { display: flex; gap: 4px; margin: 6px 0; }
+.steps i { flex: 1; height: 8px; border-radius: 4px; background: #e2dac8; }
+.steps i.on { background: #1a73e8; }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.list button:not(.cell) { padding: 8px 12px; text-align: left; background: #fff; border: 1px solid #d8ceb8; }
+.list small { display: block; color: #6a4a16; }
+summary { min-height: 32px; font-weight: 700; }
+ol { margin: 0; padding-left: 1.4em; }

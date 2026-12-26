@@ -1,4 +1,4 @@
-import { DRILLS_PER_GAME, DROP_MIN, LOSS_MIN, LOSS_PLIES, MATE_MAX } from "./config.mjs";
+import { DRILLS_PER_GAME, DROP_MIN, LOSS_MIN, LOSS_PLIES, MATE_MAX, REVIEW_MAX } from "./config.mjs";
 import { materialLoss } from "./rules.mjs";
 import { flip, matesWithin, toCp } from "./score.mjs";
 
@@ -31,9 +31,16 @@ export function findDrops(moves, evals) {
   return drops;
 }
 
-export function pickForDrill(drops) {
-  const weight = (d) => (d.kind === "material" ? 0 : 1);
+// focus は今のレベルの課題の種類。それを先に選ぶ
+export function pickForDrill(drops, focus = null) {
+  const weight = (d) => (d.kind === focus ? 2 : d.kind === "material" ? 0 : 1);
   return drops.filter((d) => d.kind)
     .sort((a, b) => weight(b) - weight(a) || b.drop - a.drop)
     .slice(0, DRILLS_PER_GAME);
 }
+
+// 振り返りで説明する手。理由を言えるものを先に選び、指した順に並べる
+export const pickForReview = (drops) => [...drops]
+  .sort((a, b) => Boolean(b.kind) - Boolean(a.kind) || b.drop - a.drop)
+  .slice(0, REVIEW_MAX)
+  .sort((a, b) => a.ply - b.ply);
