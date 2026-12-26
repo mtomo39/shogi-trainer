@@ -1,8 +1,12 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { achieved, GOALS, nextGoal, threats } from "../js/bogin.mjs";
+import { createRequire } from "node:module";
+import { achieved, findStop, foeMove, GOALS, guide, makePlan, nextGoal, SEARCH, threats } from "../js/bogin.mjs";
+import { Engine } from "../js/engine.mjs";
 import { balance, positionFrom } from "../js/rules.mjs";
 
+const real = new Engine(createRequire(import.meta.url)("../engine/yaneuraou.k-p.js"));
+after(() => real.dispose());
 const split = (text) => text.split(" ").filter(Boolean);
 const goal = (text) => nextGoal(positionFrom(split(text)));
 
@@ -50,5 +54,78 @@ test("目標の名前と説明に、英字や空の値が出ない", () => {
   for (const [id, { name, why }] of Object.entries(GOALS)) {
     assert.ok(name, id);
     assert.doesNotMatch(name + why, /[a-z]|null|undefined/i, id);
+  }
+});
+
+const line = (usi, cp) => ({ score: { cp }, pv: usi ? [usi] : [] });
+test("金だけの相手は、2手目に3二金を指す", () => {
+  assert.equal(foeMove(split("2g2f 8c8d 2f2e"), "gold", makePlan("gold"), [line("3c3d", 50)]), "4a3b");
+});
+test("駒を取られた直後は、決めた手より最善手", () => {
+  const m = split("2g2f 8c8d 2f2e 4a3b 2e2d 2c2d 2h2d");
+  assert.equal(foeMove(m, "gold", makePlan("gold"), [line("P*2c", 80)]), "P*2c");
+});
+test("王手された時と、駒が四段目に来た時も、決めた手を使わない", () => {
+  assert.equal(foeMove(split("7g7f 3c3d 8h4d"), "gold", makePlan("gold"), [line("2b4d", 800)]), "2b4d");
+  assert.equal(foeMove(split("2g2f 8c8d 2f2e 4a3b 2e2d"), "gold", makePlan("gold"), [line("2c2d", 80)]), "2c2d");
+});
+test("指さない手は避ける。それしか候補になければ、最善手を指す", () => {
+  const m = split("2g2f 8c8d 2f2e 7c7d 2e2d 2c2d 2h2d");
+  assert.equal(foeMove(m, "open", makePlan("open"), [line("P*2c", 90), line("4a3b", 10)]), "P*2c");
+  assert.equal(foeMove(m, "open", makePlan("open"), [line("P*2c", 90), line("8d8e", -200)]), "8d8e");
+});
+test("正しく守る相手は、決めた手が250点以上悪ければ最善手", () => {
+  const at = (gap) => foeMove(["2g2f"], "solid", makePlan("solid"), [line("8c8d", 0), line("3c3d", -gap)]);
+  assert.equal(at(249), "3c3d");
+  assert.equal(at(250), "8c8d");
+});
+test("決めた手の順番は、遅らせてはいけない手を動かさずに入れ替える", () => {
+  const low = () => 0;
+  const falling = () => { let n = 1; return () => (n -= 0.05); };
+  assert.deepEqual(makePlan("gold", low), makePlan("gold", falling()));
+  assert.equal(makePlan("open", falling())[0], "8c8d");
+  assert.notDeepEqual(makePlan("open", low), makePlan("open", falling()));
+  assert.deepEqual(makePlan("solid", low).slice(0, 5), split("3c3d 2b3c 3a2b 4a3b 8c8d"));
+  assert.equal(new Set(makePlan("solid", low)).size, 10);
+});
+
+test("角をただで捨てると止まり、答えは3三", async () => {
+  const m = split("7g7f 8c8d 8h3c+");
+  const { lines } = await real.search(m, SEARCH);
+  const { quiz } = await findStop(m, lines[0], real);
+  assert.deepEqual(quiz.answers, ["3c"]);
+  assert.equal(quiz.owner, "black");
+});
+test("損のない手は止めない", async () => {
+  for (const m of [["2g2f"], ["9g9f"]]) assert.equal(await findStop(m, (await real.search(m, SEARCH)).lines[0], real), null);
+});
+test("8七に成りこまれる手は、手順を見せる", async () => {
+  const m = split("2g2f 8c8d 2f2e 8d8e 2e2d 8e8f 3i3h");
+  const engine = (cp) => ({ search: async (moves) => ({ lines: [line("", moves.length === m.length ? cp : 0)] }) });
+  const stop = await findStop(m, line("", 400), engine(400));
+  assert.equal(stop.title, "8筋を破られる手");
+  assert.ok(stop.steps.some((s) => s.moves.at(-1) === "8f8g+" && s.marks["8g"] === "missed"));
+  assert.equal(await findStop(m, line("", 299), engine(299)), null);
+});
+test("案内する手が止める手なら、最善手に替えて先に受ける", async () => {
+  const m = split("2g2f 3c3d 2f2e 2b3c 6i7h 3a2b 3i3h 4a3b 3h2g 8c8d 2g2f 5c5d");
+  const calm = { search: async () => ({ lines: [line("", 0)] }) };
+  const mate = { search: async (moves) => ({ lines: [moves.at(-1) === "3g3f" ? { score: { mate: 1, win: true }, pv: [] } : line("", 0)] }) };
+  assert.deepEqual(await guide(m, [line("5i6h", 20)], calm), { goal: "file3", move: "3g3f" });
+  assert.deepEqual(await guide(m, [line("5i6h", 20)], mate), { goal: "defend", move: "5i6h" });
+});
+test("先に受けるときは、エンジンの最善手を案内する", async () => {
+  const m = split("2g2f 8c8d 2f2e 8d8e 3i3h 8e8f");
+  assert.deepEqual(await guide(m, [line("8g8f", 0)], null), { goal: "defend", move: "8g8f" });
+});
+test("大きく悪くなる手は、駒損が見えなくても案内しない", async () => {
+  const m = split("2g2f 3c3d 2f2e 2b3c 6i7h 3a2b 3i3h 4a3b 3h2g 8c8d 2g2f 5c5d");
+  const after = (cp) => ({ search: async (moves) => ({ lines: [line("", moves.at(-1) === "3g3f" ? cp : 0)] }) });
+  assert.equal((await guide(m, [line("5i6h", 100)], after(199))).move, "3g3f");
+  assert.equal((await guide(m, [line("5i6h", 100)], after(200))).move, "5i6h");
+});
+test("どの相手も、飛車を横へ動かさない", () => {
+  for (const foe of ["open", "gold", "solid"]) {
+    assert.equal(foeMove(split("2g2f 8c8d 2f2e 8d8e 2e2d"), foe, [], [line("8b2b", 50), line("8b8d", 10)]), "8b8d", foe);
   }
 });

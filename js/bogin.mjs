@@ -1,6 +1,11 @@
 // 棒銀練習の判定。目標の形、相手の守り方、止める手、成功を、画面なしで決める
-import { BOGIN_GAIN } from "./config.mjs";
-import { balance, gameEnd, passed, positionFrom, takeable } from "./rules.mjs";
+import { spotBlunder } from "./analyze.mjs";
+import { judgeMove } from "./blunder.mjs";
+import { targetQuiz } from "./coach.mjs";
+import { ANALYSIS_MS, BOGIN_CANDIDATES, BOGIN_GAIN, BOGIN_NODES, BOGIN_PLAN_GAP } from "./config.mjs";
+import { balance, gameEnd, legalMoves, passed, positionFrom, takeable } from "./rules.mjs";
+import { toCp } from "./score.mjs";
+import { describe, explain } from "./teach.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 
 // moves は、試す順に並べる
@@ -48,4 +53,74 @@ export function achieved(moves, foe) {
   const opened = at(pos, "3d")?.color === "black"
     || (moves.some((m, i) => i % 2 === 0 && m === "3f3e") && !is(pos, "3e", "black", "pawn"));
   return foe === "solid" && gain >= 0 && opened ? "file3" : null;
+}
+
+// ---- 相手 ----
+
+export const SEARCH = { nodes: BOGIN_NODES, multipv: BOGIN_CANDIDATES };
+
+// plan は決めた手。先頭の fixed 手は順番を変えない。never は指さない手
+const DEFENSES = {
+  open: { plan: ["8c8d", "5c5d", "7a6b", "6b5c", "6a5b", "9c9d", "1c1d", "7c7d"], fixed: 1, never: /(2b|2c|3b)\+?$|^2b3c|^(3a|4a)4b/ },
+  // 3二金を遅らせると、銀を使わずに破れてしまう
+  gold: { plan: ["8c8d", "4a3b", "8d8e", "7a6b", "5c5d", "6a5b", "5a4b", "9c9d", "7c7d"], fixed: 9, never: /^(2b3c|3a2b|3a4b|1c1d|3c3d)/ },
+  solid: { plan: ["3c3d", "2b3c", "3a2b", "4a3b", "8c8d", "8d8e", "5a4b", "7a6b", "5c5d", "7c7d"], fixed: 5, never: /^$/ },
+};
+const SWING = /^8b[^8]/; // 飛車を横へ動かす相手（振り飛車）は、この練習では扱わない
+export const FOES = Object.keys(DEFENSES);
+
+export function makePlan(foe, random = Math.random) {
+  const { plan, fixed } = DEFENSES[foe];
+  return [...plan.slice(0, fixed), ...plan.slice(fixed).map((m) => [random(), m]).sort((a, b) => a[0] - b[0]).map(([, m]) => m)];
+}
+
+// 相手の手。lines は後手番の局面の候補で、良い順
+export function foeMove(moves, foe, plan, lines) {
+  const pos = positionFrom(moves), last = moves.at(-1);
+  const taken = positionFrom(moves.slice(0, -1)).createMoveByUSI(last).capturedPieceType;
+  if (!taken && !pos.checked && !/^[a-d]/.test(last[3])) {
+    const legal = legalMoves(pos);
+    const usi = plan.find((m) => !moves.includes(m) && legal.includes(m));
+    const line = lines.find((l) => l.pv[0] === usi);
+    if (usi && (foe !== "solid" || (line && toCp(lines[0].score) - toCp(line.score) < BOGIN_PLAN_GAP))) return usi;
+  }
+  const avoid = (m) => DEFENSES[foe].never.test(m) || SWING.test(m);
+  return (lines.find((l) => !avoid(l.pv[0])) ?? lines[0]).pv[0];
+}
+
+// ---- 止める手 ----
+
+// 指したばかりの手（moves の最後）を止めるか。reply はその局面の探索の1行目。
+// 止めないなら null、先生が聞くなら { quiz }、手順を見せるなら { title, steps }
+export async function findStop(moves, reply, engine) {
+  const before = moves.slice(0, -1), pos = positionFrom(moves);
+  const drop = await spotBlunder(moves, reply, engine);
+  if (drop) return drop.kind === "material" && takeable(pos).length > 0 ? { quiz: targetQuiz(passed(pos)) } : explain(before, drop);
+
+  const enter = legalMoves(pos).find((m) => m.endsWith("8g+") && !legalMoves(positionFrom([...moves, m])).some((r) => r.slice(2, 4) === "8g"));
+  if (!enter) return null;
+  const search = async (at) => (await engine.search(at, { movetime: ANALYSIS_MS })).lines[0];
+  const best = await search(before);
+  if (!judgeMove(moves, moves.length - 1, best, await search(moves))) return null;
+  const steps = [
+    { moves, text: `${describe(positionFrom(before), moves.at(-1))}\n8筋を見てください。相手の駒が、入ってこられます。` },
+    { moves: [...moves, enter], marks: { "8g": "missed" }, text: `${describe(pos, enter)}\n成った駒を、あなたは取り返せません。8筋を破られました。` }];
+  const [better] = best.pv;
+  if (better) steps.push({ moves: [...before, better], text: `かわりに、こう指せました。\n${describe(positionFrom(before), better, false)}` });
+  return { title: "8筋を破られる手", steps };
+}
+
+// ---- 案内 ----
+
+// 次の目標と、そのために指す手。止める手か、大きく悪くなる手しかなければ「先に受ける」に替え、エンジンの最善手を案内する。
+// lines は今の局面（先手番）の候補
+export async function guide(moves, lines, engine) {
+  const pos = positionFrom(moves), goal = nextGoal(pos), legal = legalMoves(pos);
+  for (const move of GOALS[goal].moves.filter((m) => legal.includes(m))) {
+    const next = [...moves, move];
+    if (gameEnd(next)?.result === "win") return { goal, move };
+    const [reply] = (await engine.search(next, SEARCH)).lines;
+    if (!judgeMove(next, moves.length, lines[0], reply) && !await findStop(next, reply, engine)) return { goal, move };
+  }
+  return { goal: "defend", move: lines[0].pv[0] };
 }

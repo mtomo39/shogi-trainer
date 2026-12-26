@@ -80,13 +80,16 @@ export function landQuiz(pos, random) {
     why: (s) => `${squareName(s)}は、相手の${comers(after(bad.get(s)), s)}に取られます。` };
 }
 
+// 手番の側の駒のうち、次に取られると損するものを答えさせる
+export function targetQuiz(pos) {
+  const foe = passed(pos);
+  return { ask: "取られると損する自分の駒は？", pos, owner: pos.color, view: () => foe, answers: takeable(foe),
+    also: takeable(foe, 1).filter((s) => exchangeGain(foe, s) < LOSS_MIN),
+    why: (s) => `${name(foe, s)}は、相手の${comers(foe, s)}に取られます。` };
+}
+
 const QUIZZES = {
-  target(pos) {
-    const foe = passed(pos);
-    return { ask: "取られると損する自分の駒は？", pos, owner: pos.color, view: () => foe, answers: takeable(foe),
-      also: takeable(foe, 1).filter((s) => exchangeGain(foe, s) < LOSS_MIN),
-      why: (s) => `${name(foe, s)}は、相手の${comers(foe, s)}に取られます。` };
-  },
+  target: targetQuiz,
   take(pos) {
     return { ask: "取ると得する相手の駒は？", pos, owner: passed(pos).color, view: () => pos, answers: takeable(pos),
       also: takeable(pos, 1).filter((s) => exchangeGain(pos, s) < LOSS_MIN), why: (s) => `${name(pos, s)}は、${comers(pos, s)}で取れます。` };
