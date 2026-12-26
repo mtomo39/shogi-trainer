@@ -79,7 +79,7 @@ export function isFreeCapture(pos, usi) {
 }
 
 // 先手の駒の点数 − 後手の駒の点数（玉を除く）
-function balance(pos) {
+export function balance(pos) {
   let sum = 0;
   for (const square of pos.board.listNonEmptySquares()) {
     const piece = pos.board.at(square);
