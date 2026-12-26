@@ -1,6 +1,7 @@
-import { ANALYSIS_MS } from "./config.mjs";
-import { findDrops } from "./blunder.mjs";
-import { legalMoves, playable, positionFrom } from "./rules.mjs";
+import { ANALYSIS_MS, LOSS_MIN, LOSS_PLIES, MATE_MAX } from "./config.mjs";
+import { findDrops, judgeMove } from "./blunder.mjs";
+import { legalMoves, materialLoss, playable, positionFrom } from "./rules.mjs";
+import { matesWithin } from "./score.mjs";
 
 const PV_KEEP = 8; // 判定に使うのは先頭の数手だけ
 
@@ -35,4 +36,15 @@ export async function fillLines(game, drop, engine) {
     : (await engine.search(moves, { movetime: ANALYSIS_MS })).lines[0].pv.slice(0, PV_KEEP));
   const best = await search(before);
   return withLines(game, drop, best, await search([...before, drop.move]));
+}
+
+// 対局中に、指したばかりの手（moves の最後）が悪手かを見る。reply は相手が手を選ぶための探索の1行目。
+// それだけでは読みが浅いので、あやしいときだけ指す前と後を調べ直す
+export async function spotBlunder(moves, reply, engine) {
+  if (!matesWithin(reply.score, MATE_MAX) && materialLoss(moves, reply.pv, LOSS_PLIES) < LOSS_MIN) return null;
+  const ply = moves.length - 1;
+  const search = async (at) => (await engine.search(at, { movetime: ANALYSIS_MS })).lines[0];
+  const before = await search(moves.slice(0, ply)), after = await search(moves);
+  const drop = judgeMove(moves, ply, before, after);
+  return drop?.kind ? withLines({ moves }, drop, before.pv.slice(0, PV_KEEP), after.pv.slice(0, PV_KEEP)) : null;
 }

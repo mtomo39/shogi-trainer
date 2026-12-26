@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeGame, fillLines } from "../js/analyze.mjs";
+import { analyzeGame, fillLines, spotBlunder } from "../js/analyze.mjs";
 
 const game = (o) => ({ id: "g", startedAt: "", moves: [], assist: false, result: "lose", by: "resign", evals: [], drops: null, ...o });
 function fakeEngine(failAt = Infinity) {
@@ -56,4 +56,23 @@ test("手順のない前の版の評価落ちは、調べ直して埋める", as
   const engine = { search: async (m) => ({ lines: [{ pv: m.length === 2 ? ["2g2f"] : ["2b4d", "win"] }] }) };
   const d = await fillLines({ moves: ["7g7f", "3c3d", "8h4d"] }, { ply: 2, move: "8h4d", kind: "material" }, engine);
   assert.deepEqual([d.best, d.line], [["2g2f"], ["2b4d"]]);
+});
+
+// 局面の手数ごとに答えを決めた相手
+const scripted = (byPly) => ({ asked: [], async search(m) { this.asked.push(m.length); return { lines: [byPly[m.length]] }; } });
+const blunder = ["7g7f", "3c3d", "8h4d"];
+const taken = { score: { cp: 900 }, pv: ["2b4d", "2g2f"] };
+test("対局中: 駒をただで取られる手を見つける", async () => {
+  const e = scripted({ 2: { score: { cp: 50 }, pv: ["2g2f"] }, 3: taken });
+  const d = await spotBlunder(blunder, taken, e);
+  assert.deepEqual([d.ply, d.kind, d.best, d.line], [2, "material", ["2g2f"], ["2b4d", "2g2f"]]);
+});
+test("対局中: あやしくなければ、調べ直さず相手を待たせない", async () => {
+  const e = scripted({});
+  assert.equal(await spotBlunder(blunder, { score: { cp: 0 }, pv: ["8c8d"] }, e), null);
+  assert.deepEqual(e.asked, []);
+});
+test("対局中: 調べ直して損がなければ何も言わない", async () => {
+  const e = scripted({ 2: { score: { cp: 50 }, pv: ["2g2f"] }, 3: { score: { cp: 0 }, pv: ["8c8d"] } });
+  assert.equal(await spotBlunder(blunder, taken, e), null);
 });

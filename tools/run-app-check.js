@@ -146,9 +146,53 @@ check("振り返り: 前の版の対局でも、盤で1手ずつ説明する", a
   await see(page, "動かした先が、相手の駒が来られるマスでした。");
   await button(page, "次へ");
   await see(page, "かわりの手の例です");
-  await button(page, "おわり");
+  await button(page, "一覧へ");
   await screen(page, "result");
   assert.ok((await saved(page)).games[0].drops[0].line.length > 0);
+});
+const PLAYING = { id: "c", startedAt: "", moves: ["7g7f", "3c3d"], assist: false, level: 1, result: null, by: null, evals: [], drops: null };
+check("途中の説明: 訊かれて、説明を見て、続きを指せる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { current: PLAYING });
+  await button(page, "続きから");
+  await play(page, "8h", "4d");
+  await see(page, "説明を見ますか？", 15000);
+  await fits(page);
+  assert.equal((await saved(page)).current.moves.length, 3); // 相手はまだ指していない
+  await button(page, "説明を見る");
+  await see(page, "3手目に、あなたが指した手です");
+  for (let i = 0; i < 3; i++) await button(page, "次へ");
+  await see(page, "かわりの手の例です");
+  await fits(page);
+  await button(page, "続きを指す");
+  await see(page, "5手目・あなたの番", 15000); // 同じ手では二度訊かない
+  await fits(page);
+});
+check("途中の説明: 見ないで続けることも、説明のあと終わることもできる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { current: PLAYING });
+  await button(page, "続きから");
+  await play(page, "8h", "4d");
+  await see(page, "説明を見ますか？", 15000);
+  await button(page, "このまま続ける");
+  await see(page, "5手目・あなたの番", 15000);
+  await seed(page, { current: PLAYING });
+  await button(page, "続きから");
+  await play(page, "8h", "4d");
+  await button(page, "説明を見る", 15000);
+  for (let i = 0; i < 3; i++) await button(page, "次へ");
+  await button(page, "終わる（負け）");
+  await screen(page, "result");
+  await see(page, "角をただで取られた", 15000);
+  const s = await saved(page);
+  assert.deepEqual([s.current, s.games[0].result, s.games[0].by], [null, "lose", "resign"]);
+});
+check("途中の説明: レベル4からは対局中に訊かない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { current: { ...PLAYING, level: 5 } });
+  await button(page, "続きから");
+  await play(page, "8h", "4d");
+  await see(page, "5手目・あなたの番", 15000);
 });
 check("レベル: 勝つと上がり、弱点と次の目標が出る", async ({ context, url }) => {
   const page = await open(context, url);

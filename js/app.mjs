@@ -1,5 +1,5 @@
-import { CANDIDATES, LEVEL_GAMES, OPPONENT_NODES, PUNISH_PLIES } from "./config.mjs";
-import { analyzeGame, fillLines } from "./analyze.mjs";
+import { ASK_LEVEL_MAX, CANDIDATES, LEVEL_GAMES, OPPONENT_NODES, PUNISH_PLIES } from "./config.mjs";
+import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
@@ -15,6 +15,7 @@ const NO_ASSIST = { attacks: false, threatened: false };
 const FULL_ASSIST = { attacks: true, threatened: true };
 const GOOD = { material: "この手なら、大きな駒損はありません。", mated: "この手なら、すぐには詰まされません。", missedMate: "この手から、相手の玉を詰ませられます。" };
 const BAD = { material: "これがあなたの損になる流れです。取られない手をさがしましょう。", mated: "あなたの玉があぶない流れです。玉を守る手をさがしましょう。", missedMate: "この手では詰みを逃します。王手できる手をさがしましょう。" };
+const OFFER = { material: "今の手は、駒を損しそうです。", mated: "今の手だと、あなたの玉が詰まされそうです。", missedMate: "今、相手の玉を詰ませる手がありました。" };
 const RESULTS = { win: "あなたの勝ち", lose: "あなたの負け", draw: "引き分け" };
 const REASONS = { mate: "詰み", repetition: "千日手", maxMoves: "手数の上限" };
 
@@ -185,7 +186,8 @@ function table(name, onHome) {
 
 // ---- 対局 ----
 
-function game() {
+// asked は、説明を見るかをもう訊いた手数。同じ手で二度訊かない
+function game(asked = 0) {
   const current = store.state.current;
   const t = table("game", home);
   let assist = false;
@@ -238,15 +240,32 @@ function game() {
     draw(false);
     t.say("相手が考えています");
     t.buttons();
-    let usi;
+    let usi, drop = null;
     try {
       const { lines } = await engine.search(current.moves, { nodes: OPPONENT_NODES, multipv: CANDIDATES });
       usi = chooseMove(positionFrom(current.moves), lines, current.level);
+      if (current.level <= ASK_LEVEL_MAX && asked !== current.moves.length) drop = await spotBlunder(current.moves, lines[0], engine);
     } catch {
       if (t.id === visit) t.engineFailed(reply);
       return;
     }
-    if (t.id === visit && add(usi)) turn();
+    if (t.id !== visit) return;
+    const go = () => { t.talk(""); if (add(usi)) turn(); };
+    if (drop) offer(drop, go);
+    else go();
+  }
+
+  // 終局を待たずに説明を見るか訊く
+  function offer(drop, go) {
+    t.say("ちょっと待ってください", "相手はまだ指していません");
+    t.talk(`${OFFER[drop.kind]}\nここで説明を見ますか？ 見たあと、続きから指せます。`);
+    t.buttons(btn("このまま続ける", go), btn("説明を見る", () => {
+      const moves = current.moves.slice(0, drop.ply);
+      const teach = table("teach", home);
+      const resume = () => game(current.moves.length);
+      playSteps(teach, moves, explain(moves, drop), resume, [
+        btn("終わる（負け）", () => finish({ result: "lose", by: "resign" })), btn("続きを指す", resume, "main")]);
+    }, "main"));
   }
 
   turn();
@@ -315,6 +334,19 @@ function result(g, addedCount = 0) {
     btn("ホームへ", home));
 }
 
+// 説明を1画面ずつ見せる。back は最初の画面の「戻る」、ending は最後の画面のボタン
+function playSteps(t, moves, { title, steps }, back, ending) {
+  function step(i) {
+    const { moves: at, text } = steps[i];
+    t.show({ pos: positionFrom(at), canMove: false, assist: NO_ASSIST, lastMove: at.at(-1), arrow: at.length !== moves.length });
+    t.say(title, `説明 ${i + 1} / ${steps.length}`);
+    t.talk(text);
+    if (i === steps.length - 1) t.buttons(...ending);
+    else t.buttons(btn("戻る", () => (i === 0 ? back() : step(i - 1))), btn("次へ", () => step(i + 1), "main"));
+  }
+  step(0);
+}
+
 // 悪かった手を1つずつ、盤を動かしながら説明する
 function lesson(g, picked, index) {
   const t = table("teach", home);
@@ -322,17 +354,6 @@ function lesson(g, picked, index) {
   const moves = g.moves.slice(0, drop.ply);
   const back = () => result(g);
   t.side.textContent = `${index + 1} / ${picked.length}`;
-
-  function step({ title, steps }, i) {
-    const { moves: at, text } = steps[i];
-    t.show({ pos: positionFrom(at), canMove: false, assist: NO_ASSIST, lastMove: at.at(-1), arrow: at.length !== moves.length });
-    t.say(title, `説明 ${i + 1} / ${steps.length}`);
-    t.talk(text);
-    const last = i === steps.length - 1;
-    t.buttons(btn("戻る", () => (i === 0 ? back() : step({ title, steps }, i - 1))),
-      !last ? btn("次へ", () => step({ title, steps }, i + 1), "main")
-        : index < picked.length - 1 ? btn("次の悪かった手", () => lesson(g, picked, index + 1), "main") : btn("おわり", back, "main"));
-  }
 
   async function start() {
     t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST, lastMove: moves.at(-1) });
@@ -350,7 +371,8 @@ function lesson(g, picked, index) {
       Object.assign(drop, filled);
       if (!save()) return;
     }
-    step(explain(moves, drop), 0);
+    playSteps(t, moves, explain(moves, drop), back, [btn("一覧へ", back),
+      index < picked.length - 1 ? btn("次の悪かった手", () => lesson(g, picked, index + 1), "main") : btn("おわり", home, "main")]);
   }
   start();
 }
