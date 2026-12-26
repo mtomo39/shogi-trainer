@@ -2,7 +2,7 @@
 const puppeteer = require("puppeteer-core");
 const url = process.argv[2];
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: "/usr/bin/google-chrome", headless: "new", args: ["--no-sandbox", "--disable-gpu"] });
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: "new", args: ["--no-sandbox", "--disable-gpu"] });
   const page = await browser.newPage();
   page.on("console", (m) => console.log("[console]", m.text()));
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));

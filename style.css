@@ -1,0 +1,29 @@
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: #f6f3ec; color: #222; font-family: -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#app { width: 375px; max-width: 100%; margin: 0 auto; }
+
+.board { position: relative; display: grid; grid-template-columns: repeat(9, 40px); grid-auto-rows: 40px; width: 364px; margin: 0 auto; border: 2px solid #4b3a1c; }
+.cell { padding: 0; border: .5px solid #7b6133; border-radius: 0; background: #e6be74; font: 600 25px/1 "Hiragino Mincho ProN", "Yu Mincho", serif; opacity: 1; }
+.cell span, .piece span { display: inline-block; }
+.cell .white, .piece.white span { transform: rotate(180deg); }
+.promoted { color: #c01818; }
+.last { box-shadow: inset 0 0 0 2px #8a6a2c; }
+.attacked { background: #f0a48a; }
+.threatened { background: #e04a3a; color: #fff; box-shadow: inset 0 0 0 3px #7c1409; }
+.threatened .promoted { color: #ffe3a0; }
+.sel { background: #ffe95e; color: #222; }
+.dest, .to { background: #9fd6ff; }
+.to { box-shadow: inset 0 0 0 3px #1a73e8; }
+
+.hand { display: flex; align-items: center; gap: 3px; height: 46px; padding: 0 6px; font-size: 13px; }
+.hand.white { height: 38px; }
+.hand > span { width: 34px; }
+.piece { position: relative; width: 42px; height: 42px; padding: 0; background: #eccf94; border: 1px solid #a98b50; border-radius: 5px; font: 600 24px/1 "Hiragino Mincho ProN", "Yu Mincho", serif; color: #222; }
+.piece.white { height: 34px; font-size: 20px; }
+.piece.sel { background: #ffe95e; }
+.piece small { position: absolute; right: 2px; bottom: 1px; font: 700 12px/1 sans-serif; }
+
+.promote { position: absolute; inset: 0; margin: auto; width: 260px; height: 84px; display: flex; gap: 12px; padding: 12px; background: #fff; border: 2px solid #4b3a1c; border-radius: 12px; }
+.promote button { flex: 1; border: 0; border-radius: 10px; background: #1a73e8; color: #fff; font-size: 18px; font-weight: 700; }

@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const root = path.resolve(process.argv[2]);
 const port = Number(process.argv[3] || 8081);
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".md": "text/plain; charset=utf-8" };
+const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".mjs": "text/javascript", ".css": "text/css; charset=utf-8", ".md": "text/plain; charset=utf-8" };
 http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split("?")[0]);
   if (p.endsWith("/")) p += "index.html";
