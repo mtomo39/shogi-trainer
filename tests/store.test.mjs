@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { needsExport, parseImport, SaveError, Store } from "../js/store.mjs";
+
+class FakeStorage {
+  data = new Map(); full = false;
+  getItem(k) { return this.data.get(k) ?? null; }
+  setItem(k, v) { if (this.full) throw new DOMException("x", "QuotaExceededError"); this.data.set(k, v); }
+}
+const KEY = "shogi-trainer";
+const ev = (cp) => ({ score: { cp }, pv: [] });
+const game = () => ({ id: "g", startedAt: "2026-01-01T00:00:00.000Z", moves: ["7g7f", "3c3d"], assist: false, result: "lose", by: "resign",
+  evals: [ev(0), ev(0), ev(0)], drops: [{ ply: 0, move: "7g7f", drop: 400, kind: null }] });
+const drill = () => ({ id: "g-0", moves: ["7g7f", "3c3d"], key: "k", kind: "missedMate", bestScore: { mate: 3, win: true }, stage: 1,
+  due: "2026-01-02", graduated: false, history: [{ date: "2026-01-01", correct: true }] });
+function filled() {
+  const storage = new FakeStorage(), store = new Store(storage);
+  store.state.games.push(game());
+  store.state.drills.push(drill());
+  store.save();
+  return { storage, store };
+}
+const code = (c) => (e) => e instanceof SaveError && e.code === c;
+
+test("保存して読み直すと同じ", () => {
+  const { storage, store } = filled();
+  assert.deepEqual(new Store(storage).state, store.state);
+});
+test("続けて何度でも保存できる", () => { const { store } = filled(); store.save(); store.save(); });
+test("容量不足は SaveError full。前のデータは残る", () => {
+  const { storage, store } = filled();
+  const before = storage.getItem(KEY);
+  storage.full = true;
+  store.state.games.push(game());
+  assert.throws(() => store.save(), code("full"));
+  assert.equal(storage.getItem(KEY), before);
+  storage.full = false;
+  store.save(); // 空きができれば続けられる
+});
+test("別のタブが先に保存していたら SaveError stale", () => {
+  const { storage, store } = filled();
+  const other = new Store(storage);
+  store.save();
+  const before = storage.getItem(KEY);
+  assert.throws(() => other.save(), code("stale"));
+  assert.equal(storage.getItem(KEY), before);
+});
+test("壊れた保存データを黙って消さない", () => {
+  const storage = new FakeStorage();
+  storage.setItem(KEY, "{こわれた");
+  const store = new Store(storage);
+  assert.equal(store.recovered, true);
+  assert.equal(storage.getItem("shogi-trainer-broken"), "{こわれた");
+  assert.deepEqual(store.state.games, []);
+  store.save();
+  assert.equal(new Store(storage).recovered, false);
+});
+test("書き出して読み込むと同じ", () => {
+  const { store } = filled();
+  const back = parseImport(store.exportText("2026-02-01"));
+  assert.deepEqual(back.games, store.state.games);
+  assert.deepEqual(back.drills, store.state.drills);
+  assert.equal(store.state.lastExport, "2026-02-01");
+});
+test("容量不足でも書き出せる", () => {
+  const { storage, store } = filled();
+  storage.full = true;
+  assert.equal(parseImport(store.exportText("2026-02-01")).games.length, 1);
+});
+test("読み込んだ内容で置き換えて保存する。失敗したら元のまま", () => {
+  const { storage, store } = filled();
+  const next = parseImport(new Store(new FakeStorage()).exportText("2026-02-01"));
+  storage.full = true;
+  assert.throws(() => store.replaceWith(next), code("full"));
+  assert.equal(store.state.games.length, 1);
+  storage.full = false;
+  store.replaceWith(next);
+  assert.equal(new Store(storage).state.games.length, 0);
+});
+test("おかしなファイルを断る", () => {
+  const base = JSON.parse(filled().store.exportText("2026-02-01"));
+  const bad = (change) => { const s = structuredClone(base); change(s); return JSON.stringify(s); };
+  const cases = {
+    "JSONでない": "hello",
+    "null": "null",
+    "版が違う": bad((s) => { s.version = 2; }),
+    "gamesが配列でない": bad((s) => { s.games = {}; }),
+    "非合法手": bad((s) => { s.games[0].moves = ["7g7e"]; }),
+    "日付でない": bad((s) => { s.drills[0].due = "あした"; }),
+    "ない日付": bad((s) => { s.drills[0].due = "2026-02-31"; }),
+    "回が範囲外": bad((s) => { s.drills[0].stage = 9; }),
+    "評価がない": bad((s) => { s.drills[0].bestScore = {}; }),
+    "評価の数が合わない": bad((s) => { s.games[0].evals = []; }),
+    "中断中の対局が不正": bad((s) => { s.current = { moves: 1 }; }),
+  };
+  for (const [name, text] of Object.entries(cases)) assert.throws(() => parseImport(text), /[ぁ-ん]/, name);
+});
+test("書き出しの催促", () => {
+  const s = (o) => ({ firstUsed: null, lastExport: null, ...o });
+  assert.equal(needsExport(s({ lastExport: "2026-01-01" }), "2026-01-08"), true);
+  assert.equal(needsExport(s({ lastExport: "2026-01-02" }), "2026-01-08"), false);
+  assert.equal(needsExport(s({ firstUsed: "2026-01-01" }), "2026-01-08"), true);
+  assert.equal(needsExport(s({ firstUsed: "2026-01-01", lastExport: "2026-01-07" }), "2026-01-08"), false);
+  assert.equal(needsExport(s(), "2026-01-08"), false);
+});

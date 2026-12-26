@@ -1,0 +1,118 @@
+import { EXPORT_REMIND_DAYS, INTERVALS } from "./config.mjs";
+import { addDays } from "./drill.mjs";
+import { positionFrom } from "./rules.mjs";
+
+const KEY = "shogi-trainer";
+const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills: [], firstUsed: null, lastExport: null });
+
+export class SaveError extends Error {
+  constructor(code) {
+    super(code === "stale" ? "別のタブで更新されました" : "保存できませんでした");
+    this.code = code; // "full" か "stale"
+  }
+}
+
+// shortcut: localStorage は約5MBまで（1局およそ4KB、1000局ほど）。足りなくなったら IndexedDB に移す
+export class Store {
+  constructor(storage) {
+    this.storage = storage;
+    this.recovered = false;
+    this.state = emptyState();
+    const text = storage.getItem(KEY);
+    if (text === null) return;
+    try {
+      const state = JSON.parse(text);
+      if (state?.version !== 1) throw new Error("版が違います");
+      this.state = state;
+    } catch {
+      storage.setItem(`${KEY}-broken`, text);
+      storage.setItem(KEY, JSON.stringify(this.state));
+      this.recovered = true;
+    }
+  }
+
+  save() {
+    const saved = this.storage.getItem(KEY);
+    if (saved !== null && JSON.parse(saved).rev !== this.state.rev) throw new SaveError("stale");
+    try {
+      this.storage.setItem(KEY, JSON.stringify({ ...this.state, rev: this.state.rev + 1 }));
+    } catch {
+      throw new SaveError("full");
+    }
+    this.state.rev++;
+  }
+
+  exportText(today) {
+    this.state.lastExport = today;
+    try {
+      this.save();
+    } catch (e) {
+      if (e.code !== "full") throw e; // 容量不足のときこそ書き出しが要る
+    }
+    return JSON.stringify(this.state);
+  }
+
+  replaceWith(state) {
+    const old = this.state;
+    this.state = { ...state, rev: old.rev };
+    try {
+      this.save();
+    } catch (e) {
+      this.state = old;
+      throw e;
+    }
+  }
+}
+
+const isDate = (s) => typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s)
+  && !Number.isNaN(Date.parse(s)) && addDays(s, 0) === s;
+const isScore = (s) => Number.isFinite(s?.cp) || (Number.isInteger(s?.mate) && s.mate >= 0 && typeof s.win === "boolean");
+const isKind = (k) => ["mated", "missedMate", "material"].includes(k);
+const strings = (a) => Array.isArray(a) && a.every((x) => typeof x === "string");
+
+function check(ok, what) {
+  if (!ok) throw new Error(`読み込めないファイルです（${what}）`);
+}
+
+function checkMoves(moves, what) {
+  check(strings(moves), what);
+  try { positionFrom(moves); } catch { check(false, `${what}に指せない手がある`); }
+}
+
+function checkGame(g, playing) {
+  check(typeof g?.id === "string" && typeof g.startedAt === "string" && typeof g.assist === "boolean", "対局");
+  checkMoves(g.moves, "対局");
+  check(playing ? g.result === null : ["win", "lose", "draw"].includes(g.result), "対局の結果");
+  check(Array.isArray(g.evals) && g.evals.every((e) => isScore(e?.score) && strings(e.pv)), "対局の評価");
+  check(g.evals.length <= g.moves.length + 1, "対局の評価の数");
+  if (g.drops === null) return;
+  check(g.evals.length === g.moves.length + 1, "対局の評価の数");
+  check(Array.isArray(g.drops) && g.drops.every((d) => Number.isInteger(d?.ply) && d.ply >= 0 && d.ply < g.moves.length
+    && typeof d.move === "string" && Number.isFinite(d.drop) && (d.kind === null || isKind(d.kind))), "評価落ち");
+}
+
+function checkDrill(d) {
+  check(typeof d?.id === "string" && typeof d.key === "string" && isKind(d.kind) && isScore(d.bestScore), "ドリル");
+  checkMoves(d.moves, "ドリル");
+  check(Number.isInteger(d.stage) && d.stage >= 0 && d.stage < INTERVALS.length && typeof d.graduated === "boolean", "ドリルの回");
+  check(isDate(d.due), "ドリルの日付");
+  check(Array.isArray(d.history) && d.history.every((h) => isDate(h?.date) && typeof h.correct === "boolean"), "ドリルの記録");
+}
+
+export function parseImport(text) {
+  let s;
+  try { s = JSON.parse(text); } catch { check(false, "形式が違う"); }
+  check(s?.version === 1, "版が違う");
+  check(Array.isArray(s.games) && Array.isArray(s.drills), "対局かドリルがない");
+  s.games.forEach((g) => checkGame(g, false));
+  s.drills.forEach(checkDrill);
+  if (s.current) checkGame(s.current, true);
+  for (const k of ["firstUsed", "lastExport"]) check(s[k] == null || isDate(s[k]), "日付");
+  const { current, games, drills, firstUsed, lastExport } = s;
+  return { ...emptyState(), current: current ?? null, games, drills, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
+}
+
+export function needsExport({ firstUsed, lastExport }, today) {
+  const since = lastExport ?? firstUsed;
+  return since !== null && addDays(since, EXPORT_REMIND_DAYS) <= today;
+}
