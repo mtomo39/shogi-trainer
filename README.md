@@ -7,6 +7,9 @@
 3. **弱点と直し方**: 1手ごとに「何を見ていなかったか」を調べ、いちばんの弱点、直し方、基礎練習を出す。基礎練習で間違えると、聞き返して、何がわかっていないかを判断する。
 4. **ドリル**: 悪手を指す直前の局面を、1、3、7、14日と間をあけて解き直す。
 
+「棒銀を練習する」では、最初の1手から棒銀という攻め方を練習する。1手ずつ教わる段階から始まり、助けを減らしながら6段階で合格を目指す。
+合格するまでは、ふつうの対局でも序盤だけ「次の目標」が出る。
+
 言葉の意味は [GLOSSARY.md](GLOSSARY.md)、設計は [docs/superpowers/specs](docs/superpowers/specs) にある。
 端末でエンジンが動くかは `check.html` で調べられる。
 
@@ -18,6 +21,7 @@
 node --test                                  # 判定のテスト
 node tools/serve-noheaders.js . 8081         # http://localhost:8081/ で開く
 cd tools && npm install && node run-app-check.js   # Chrome で通しの確認
+node tools/run-bogin-sim.mjs open 3          # 棒銀の案内どおりに指して決まるか（open / gold / solid）
 ```
 
 調整する値は `js/config.mjs` にまとめてある。

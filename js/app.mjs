@@ -1,7 +1,8 @@
-import { ASK_LEVEL_MAX, CANDIDATES, CAUSES_MAX, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT } from "./config.mjs";
+import { ASK_LEVEL_MAX, CANDIDATES, CAUSES_MAX, GOAL_MOVES, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT } from "./config.mjs";
 import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
+import { guide, SEARCH, tell } from "./bogin.mjs";
 import { createBogin } from "./bogin-view.mjs";
 import { status } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
@@ -313,6 +314,7 @@ function table(name, onHome) {
     talk: (text) => { talk.textContent = text; talk.scrollTop = 0; }, // 文章があるあいだ、盤は小さくなる
     buttons: (...children) => bar.replaceChildren(...children),
     show(view) { picked = null; go.disabled = true; board.show(view); },
+    mark: board.mark,
     // 「選び直す」「指す」。extra は左に足すボタン
     ask(onMove, extra = null) {
       go.onclick = () => { if (picked) onMove(picked); };
@@ -333,6 +335,7 @@ function game(asked = 0) {
   const strength = current.level ?? level().level; // 練習の続きには level がない
   const t = table("game", home);
   let assist = false;
+  let told = null; // この番で案内する目標と、調べたときの手数
 
   const toggle = btn("", () => {
     assist = !assist;
@@ -376,6 +379,23 @@ function game(asked = 0) {
     t.say(`${current.moves.length + 1}手目・あなたの番`, lastMoveText(current.moves));
     t.ask((usi) => { if (add(usi)) reply(); },
       btn("投了", () => { if (confirm("投了しますか？")) finish({ result: "lose", by: "resign" }); }));
+    if (store.state.bogin.passed === null && current.moves.length < GOAL_MOVES * 2) showGoal();
+  }
+
+  // 棒銀に合格するまで、序盤は次の目標を出す。待たずに指せるように、わかってから足す
+  async function showGoal() {
+    const n = current.moves.length, moves = [...current.moves];
+    const left = () => t.id !== visit || current.moves.length !== n;
+    const search = (...args) => { if (left()) throw new Left(); return engine.search(...args); };
+    try {
+      if (told?.n !== n) told = { n, goal: (await guide(moves, (await search(moves, SEARCH)).lines, { search })).goal };
+    } catch {
+      return; // 目標が出なくても対局は続けられる
+    }
+    if (left()) return;
+    const { name, squares } = tell(positionFrom(moves), told.goal);
+    t.say(`${n + 1}手目・あなたの番`, `次の目標：${name}`);
+    t.mark(Object.fromEntries(squares.map((s) => [s, told.goal === "defend" ? "missed" : "hit"])));
   }
 
   async function reply() {

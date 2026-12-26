@@ -180,6 +180,8 @@ export function createBoard(root, onPick) {
       legal = view.canMove ? legalMoves(view.pos) : [];
       clear();
     },
+    // 選んでいる駒を残したまま、印だけを替える
+    mark(marks) { view = { ...view, marks }; render(); },
     clear,
   };
 }
