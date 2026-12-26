@@ -3,6 +3,7 @@ import { squareName } from "./board.mjs";
 import { LOSS_MIN } from "./config.mjs";
 import { exchangeGain, legalMoves, passed, pieceValue, positionFrom, takeable } from "./rules.mjs";
 import { NAMES } from "./teach.mjs";
+import { pseudo } from "./tutor.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 
 // kind はドリルで先に出す悪手の種類。scene は、試された場面を数えられるものだけに付ける
@@ -35,6 +36,7 @@ export const CONCEPTS = {
 
 const FROM_PLY = 8; // 始まったばかりの局面は出さない
 const ANSWERS_MAX = 6;
+const REACH_MAX = 8;
 const name = (pos, s) => `${squareName(s)}の${NAMES[pos.board.at(Square.newByUSI(s)).type]}`;
 // 手番の側の駒のうち、square を取りに来られるもの
 const comers = (pos, square) => pos.listAttackers(Square.newByUSI(square))
@@ -44,6 +46,18 @@ function kingMoves(pos) {
   const king = pos.board.listSquaresByColor(pos.color).find((s) => pos.board.at(s).type === "king").usi;
   return { king, to: legalMoves(pos).filter((m) => m.startsWith(king)).map((m) => m.slice(2, 4)) };
 }
+
+// 玉を to に置いて、相手に手番を渡した局面。行けないマスでも、来られる駒を聞くために作る
+function kingAt(pos, king, to) {
+  const next = passed(pos), from = Square.newByUSI(king), piece = next.board.at(from);
+  next.board.remove(from);
+  next.board.set(Square.newByUSI(to), piece);
+  return next;
+}
+const kingQuiz = (pos, ask, why) => {
+  const { king, to } = kingMoves(pos);
+  return { ask, pos, from: king, king: true, answers: to, why, view: (s) => kingAt(pos, king, s) };
+};
 
 // 駒を1つ選び、行くと取られて損するマスを答えさせる
 export function landQuiz(pos, random) {
@@ -60,33 +74,50 @@ export function landQuiz(pos, random) {
     });
   if (options.length === 0) return null;
   const { from, bad } = options[Math.floor(random() * options.length)];
-  return { ask: `${name(pos, from)}が行くと損するマスは？`, from, answers: [...bad.keys()],
+  const moveTo = (s) => bad.get(s) ?? legal.find((m) => m.startsWith(from + s));
+  return { ask: `${name(pos, from)}が行くと損するマスは？`, pos, from, answers: [...bad.keys()],
+    view: (s) => after(moveTo(s)), taken: (s) => pos.createMoveByUSI(moveTo(s)).capturedPieceType,
     why: (s) => `${squareName(s)}は、相手の${comers(after(bad.get(s)), s)}に取られます。` };
 }
 
 const QUIZZES = {
   target(pos) {
     const foe = passed(pos);
-    return { ask: "取られると損する自分の駒は？", answers: takeable(foe),
+    return { ask: "取られると損する自分の駒は？", pos, owner: pos.color, view: () => foe, answers: takeable(foe),
+      also: takeable(foe, 1).filter((s) => exchangeGain(foe, s) < LOSS_MIN),
       why: (s) => `${name(foe, s)}は、相手の${comers(foe, s)}に取られます。` };
   },
   take(pos) {
-    return { ask: "取ると得する相手の駒は？", answers: takeable(pos), why: (s) => `${name(pos, s)}は、${comers(pos, s)}で取れます。` };
+    return { ask: "取ると得する相手の駒は？", pos, owner: passed(pos).color, view: () => pos, answers: takeable(pos),
+      also: takeable(pos, 1).filter((s) => exchangeGain(pos, s) < LOSS_MIN), why: (s) => `${name(pos, s)}は、${comers(pos, s)}で取れます。` };
   },
   land: landQuiz,
   king(pos) {
-    const { king, to } = kingMoves(pos);
-    return { ask: "自分の玉が動けるマスは？", from: king, answers: to, why: (s) => `${squareName(s)}は、相手の駒が来られないので動けます。` };
+    return kingQuiz(pos, "自分の玉が動けるマスは？", (s) => `${squareName(s)}は、相手の駒が来られないので動けます。`);
   },
   mate(pos) {
-    const { king, to } = kingMoves(passed(pos));
-    return { ask: "相手の玉が逃げられるマスは？", from: king, answers: to, why: (s) => `${squareName(s)}は、あなたの駒が来られないので逃げられます。` };
+    return kingQuiz(passed(pos), "相手の玉が逃げられるマスは？", (s) => `${squareName(s)}は、あなたの駒が来られないので逃げられます。`);
   },
 };
 
-// 弱点 id の問題を、対局の局面から count 問まで作る。answers はさわるべきマス全部
-export function makeQuiz(id, games, count, random = Math.random) {
-  const make = QUIZZES[CONCEPTS[id].quiz];
+// 駒の動きだけの問題。type の駒が動けるマスを全部答えさせる
+const reachQuiz = (type) => (pos, random) => {
+  const options = pos.board.listNonEmptySquares().filter((s) => pos.board.at(s).type === type).flatMap(({ usi: from }) => {
+    const { color } = pos.board.at(Square.newByUSI(from));
+    const answers = Square.all.filter((s) => pos.board.at(s)?.color !== color && pseudo(pos, s.usi, color).includes(from)).map((s) => s.usi);
+    return answers.length > 0 && answers.length <= REACH_MAX ? [{ from, color, answers }] : [];
+  });
+  if (options.length === 0) return null;
+  const { from, color, answers } = options[Math.floor(random() * options.length)];
+  return { ask: `${color === "black" ? "自分" : "相手"}の${name(pos, from)}が動けるマスは？`, pos, from, reach: true, answers,
+    why: (s) => `${squareName(s)}へ行けます。` };
+};
+
+// 弱点 id の問題を、対局の局面から count 問まで作る。answers はさわるべきマス全部、also はさわってもよいマス
+export const makeQuiz = (id, games, count, random = Math.random) => collect(QUIZZES[CONCEPTS[id].quiz], games, count, random, ANSWERS_MAX);
+export const makeReach = (type, games, count, random = Math.random) => collect(type === "king" ? null : reachQuiz(type), games, count, random, REACH_MAX);
+
+function collect(make, games, count, random, max) {
   if (!make) return [];
   const spots = games.flatMap((g) => g.moves.map((_, ply) => ({ g, ply }))).filter(({ ply }) => ply >= FROM_PLY && ply % 2 === 0)
     .map((spot) => ({ spot, order: random() })).sort((a, b) => a.order - b.order);
@@ -97,7 +128,7 @@ export function makeQuiz(id, games, count, random = Math.random) {
     if (pos.checked || used.has(pos.getSFEN(1))) continue;
     used.add(pos.getSFEN(1));
     const quiz = make(pos, random);
-    if (quiz && quiz.answers.length > 0 && quiz.answers.length <= ANSWERS_MAX) result.push({ moves, ...quiz });
+    if (quiz && quiz.answers.length > 0 && quiz.answers.length <= max) result.push({ moves, ...quiz });
   }
   return result;
 }

@@ -136,10 +136,10 @@ export function exchangeGain(pos, square) {
   return 0;
 }
 
-// 手番の側が取って大きく得する、相手の駒のマス
-export const takeable = (pos) => pos.board.listNonEmptySquares()
+// 手番の側が取って min 点以上得する、相手の駒のマス
+export const takeable = (pos, min = LOSS_MIN) => pos.board.listNonEmptySquares()
   .filter((s) => pos.board.at(s).color !== pos.color && pos.board.at(s).type !== "king")
-  .map((s) => s.usi).filter((s) => exchangeGain(pos, s) >= LOSS_MIN);
+  .map((s) => s.usi).filter((s) => exchangeGain(pos, s) >= min);
 
 // 手番だけを相手に移した局面
 export function passed(pos) {

@@ -1,9 +1,11 @@
-import { EXPORT_REMIND_DAYS, INTERVALS, OPPONENT_MISS } from "./config.mjs";
+import { CAUSES_MAX, EXPORT_REMIND_DAYS, INTERVALS, OPPONENT_MISS } from "./config.mjs";
 import { addDays } from "./drill.mjs";
 import { positionFrom } from "./rules.mjs";
+import { HOW } from "./teach.mjs";
+import { CAUSES } from "./tutor.mjs";
 
 const KEY = "shogi-trainer";
-const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills: [], firstUsed: null, lastExport: null });
+const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills: [], causes: [], firstUsed: null, lastExport: null });
 
 export class SaveError extends Error {
   constructor(code) {
@@ -116,8 +118,11 @@ export function parseImport(text) {
   s.drills.forEach(checkDrill);
   if (s.current) checkGame(s.current, true);
   for (const k of ["firstUsed", "lastExport"]) check(s[k] == null || isDate(s[k]), "日付");
+  const causes = s.causes ?? []; // 前の版の記録にはない
+  check(Array.isArray(causes) && causes.length <= CAUSES_MAX && causes.every((c) => isDate(c?.date) && Object.hasOwn(CAUSES, c.id)
+    && (c.type === undefined ? !["far", "move", "block"].includes(c.id) : Object.hasOwn(HOW, c.type))), "練習の記録");
   const { current, games, drills, firstUsed, lastExport } = s;
-  return { ...emptyState(), current: current ?? null, games, drills, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
+  return { ...emptyState(), current: current ?? null, games, drills, causes, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
 }
 
 export function needsExport({ firstUsed, lastExport }, today) {

@@ -133,3 +133,13 @@ test("対局のレベルは1から5だけ読み込める", () => {
     assert.throws(() => parseImport(JSON.stringify(store.state)), /レベル/);
   }
 });
+test("練習の間違いの原因は、知っているものだけ読み込める", () => {
+  const { store } = filled();
+  const load = (causes) => parseImport(JSON.stringify({ ...store.state, causes })).causes;
+  assert.deepEqual(load(undefined), []);
+  const ok = [{ date: "2026-12-26", id: "far", type: "bishop" }, { date: "2026-12-26", id: "scan" }];
+  assert.deepEqual(load(ok), ok);
+  for (const bad of [[{ date: "2026-12-26", id: "nazo" }], [{ date: "x", id: "scan" }], [{ date: "2026-12-26", id: "far" }], [{ date: "2026-12-26", id: "far", type: "x" }], "x"]) {
+    assert.throws(() => load(bad), /練習の記録/);
+  }
+});

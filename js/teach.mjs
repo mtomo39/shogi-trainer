@@ -7,7 +7,7 @@ import { Square } from "../vendor/tsshogi/square.mjs";
 export const NAMES = { pawn: "歩", lance: "香", knight: "桂", silver: "銀", gold: "金", bishop: "角", rook: "飛車", king: "玉",
   promPawn: "と金", promLance: "成香", promKnight: "成桂", promSilver: "成銀", horse: "馬", dragon: "龍" };
 // その駒の持ち主から見た動き方
-const HOW = { pawn: "前に1マスだけ進めます", lance: "前に、何マスでも進めます", knight: "2つ前の、となりの列へ飛べます", silver: "前とななめに、1マス進めます",
+export const HOW = { pawn: "前に1マスだけ進めます", lance: "前に、何マスでも進めます", knight: "2つ前の、となりの列へ飛べます", silver: "前とななめに、1マス進めます",
   gold: "ななめ後ろのほかへ、1マス進めます", bishop: "ななめに、何マスでも進めます", rook: "たてと横に、何マスでも進めます", king: "まわりに1マス進めます",
   promPawn: "金と同じ動きをします", promLance: "金と同じ動きをします", promKnight: "金と同じ動きをします", promSilver: "金と同じ動きをします",
   horse: "ななめに何マスでも、たてと横には1マス進めます", dragon: "たてと横に何マスでも、ななめには1マス進めます" };
