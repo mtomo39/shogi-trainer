@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { newCourse } from "../js/course.mjs";
 import { needsExport, parseImport, SaveError, Store } from "../js/store.mjs";
 
 class FakeStorage {
@@ -142,4 +143,24 @@ test("練習の間違いの原因は、知っているものだけ読み込め�
   for (const bad of [[{ date: "2026-12-26", id: "nazo" }], [{ date: "x", id: "scan" }], [{ date: "2026-12-26", id: "far" }], [{ date: "2026-12-26", id: "far", type: "x" }], "x"]) {
     assert.throws(() => load(bad), /練習の記録/);
   }
+});
+test("棒銀の記録がない前の版のデータは、段階1から始まる", () => {
+  const { storage, store } = filled();
+  const { bogin, ...old } = store.state;
+  storage.setItem(KEY, JSON.stringify(old));
+  assert.deepEqual(new Store(storage).state.bogin, newCourse());
+  assert.deepEqual(parseImport(JSON.stringify(old)).bogin, newCourse());
+});
+test("棒銀の記録を書き出して読み込むと同じ。おかしいものは断る", () => {
+  const { store } = filled();
+  const load = (over) => parseImport(JSON.stringify({ ...store.state, bogin: { ...newCourse(), ...over } })).bogin;
+  const day = "2026-12-27", passed = { stage: 6, day: "2026-12-19", passed: "2026-12-20" };
+  for (const ok of [{}, { stage: 4, done: ["gold", "open"] }, { stage: 6, day }, passed, { ...passed, checked: true }, { words: ["file2"] }]) {
+    assert.deepEqual(load(ok), { ...newCourse(), ...ok });
+  }
+  const bad = [{ stage: 0 }, { stage: 7 }, { stage: 1.5 }, { stage: 4, done: ["x"] }, { stage: 4, done: ["gold", "gold"] },
+    { stage: 5, done: ["open", "gold", "solid"] }, { stage: 2, done: ["gold"] }, { stage: 6 }, { stage: 5, day }, { stage: 5, passed: day },
+    { ...passed, passed: "2026-02-30" }, { ...passed, checked: "yes" }, { stage: 6, day, checked: true }, { words: "file2" }, { words: [1] }];
+  for (const over of bad) assert.throws(() => load(over), /棒銀/, JSON.stringify(over));
+  assert.throws(() => parseImport(JSON.stringify({ ...store.state, bogin: null })), /棒銀/);
 });
