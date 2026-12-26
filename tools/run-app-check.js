@@ -522,6 +522,14 @@ check("棒銀: 段階1を案内どおりに指すと、段階2へ進む", async 
   await myTurn(page, 1);
   await see(page, "2七の歩を2六に動かします");
 });
+for (const stage of [2, 3]) {
+  check(`棒銀: 段階${stage}も、案内どおりに指すと進む`, async ({ context, url }) => {
+    const page = await bogin(context, url, { stage });
+    await follow(page);
+    await see(page, `段階${stage + 1}に進みました`);
+    await fits(page);
+  });
+}
 check("棒銀: 駒を捨てる手は止めて聞き返し、指し直せる", async ({ context, url }) => {
   const page = await bogin(context, url, { stage: 2 });
   await myTurn(page, 1);
@@ -564,7 +572,10 @@ check("棒銀: 段階4は目標と行き先だけ、段階5は何も出ない", 
 check("棒銀: 目標と違っても損のない手は止めない", async ({ context, url }) => {
   const page = await bogin(context, url, { stage: 2 });
   await myTurn(page, 1);
+  const size = () => page.$eval(sq("5e"), (e) => e.getBoundingClientRect().width);
+  const before = await size();
   await play(page, "9g", "9f");
+  assert.equal(await size(), before, "考えている間に、盤の大きさが変わる");
   await myTurn(page, 3);
   await see(page, "さっきの手でも、かまいません。");
   await fits(page);
@@ -574,6 +585,7 @@ check("棒銀: 段階5で止められたら、ホームへ戻っても0回から
   await myTurn(page, 1);
   await blunder(page);
   assert.deepEqual((await saved(page)).bogin.done, []);
+  await see(page, "続けた回数は0に戻ります");
   await button(page, "ホーム");
   await see(page, "段階5 / 6");
 });

@@ -75,7 +75,7 @@ export function createBogin(ui) {
     async function think(message, work, next) {
       view();
       t.say(message, label);
-      t.talk("");
+      t.talk(stage <= LEARN_MAX ? "少し待ってください。" : ""); // 文があるあいだ盤は小さい。1手ごとに大きさを変えない
       t.buttons();
       let found;
       try {
@@ -148,12 +148,13 @@ export function createBogin(ui) {
       stopped = true;
       // 助けなしの段階では、その場で失敗を残す。ホームへ戻っても取り消せない
       if (first && real && !helped && !setCourse(finish(course(), { stage, foe, won: false, stopped }, today()))) return;
+      const lost = first && real && stage === GOAL_ONLY + 1 ? "続けた回数は0に戻ります。" : "";
       const redo = () => { moves.pop(); ask(); };
       const again = () => btn("指し直す", redo, "main");
       if (!quiz) {
         return withWords(t, moves, title + steps.map((s) => s.text).join(""), () => ui.playSteps(t, moves.slice(0, -1), { title, steps }, redo, [again()]));
       }
-      ui.poseQuiz(t, quiz, { talk: "ちょっと待ってください。\n今の手のあと、次は相手の番です。相手に取られると損する、あなたの駒を全部さわってください。",
+      ui.poseQuiz(t, quiz, { talk: `ちょっと待ってください。${lost}\n今の手のあと、次は相手の番です。相手に取られると損する、あなたの駒を全部さわってください。`,
         onSolved: (_, retry) => ui.showAnswer(t, quiz, retry ? "できました！" : "見えています", "指す前に、同じことを確かめましょう。\n", again()),
         onReveal: () => ui.showAnswer(t, quiz, "答え", "", again()) });
     }
@@ -178,6 +179,7 @@ export function createBogin(ui) {
         : settled ? "途中で止めたので、今回は数えません。"
         : after.passed ? `合格です！${RECHECK_DAYS}日後に、もう一度確かめます。`
         : up ? `段階${after.stage}に進みました。${now === "wait" ? "続きは明日です。" : ""}`
+        : !won && stage === GOAL_ONLY + 1 ? "続けた回数は0に戻ります。"
         : won && stage === GOAL_ONLY ? `3種類の守り方のうち、${after.done.length}種類で決まりました。`
         : won && stage === GOAL_ONLY + 1 ? `続けて${after.done.length}回、決まりました。あと${3 - after.done.length}回です。` : "";
       view();
