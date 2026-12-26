@@ -130,6 +130,7 @@ export function createBoard(root, onPick) {
       if (dests.has(usi)) marks.push("dest");
       if (from === usi) marks.push("sel");
       if (to === usi) marks.push("to");
+      if (view.marks?.[usi]) marks.push(view.marks[usi]);
       const label = squareName(usi) + (piece ? ` ${OWNER[piece.color]}の${NAMES[piece.type]}` : "")
         + (threatened.has(usi) ? " 取られる駒" : "");
       const cell = button(["cell", ...marks].join(" "), "", label);
@@ -140,8 +141,9 @@ export function createBoard(root, onPick) {
         cell.append(face);
       }
       cell.dataset.sq = usi;
-      cell.disabled = !canMove;
-      cell.onclick = () => tapSquare(usi);
+      cell.disabled = !canMove && !view.onTap;
+      cell.onclick = () => (view.onTap ? view.onTap(usi) : tapSquare(usi));
+      if (view.onTap) cell.setAttribute("aria-pressed", view.marks?.[usi] === "pick");
       el.append(cell);
     }
     if (view.arrow && lastMove && lastMove[1] !== "*") el.append(arrow(lastMove));

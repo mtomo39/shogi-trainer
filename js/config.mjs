@@ -17,6 +17,7 @@ export const EXPORT_REMIND_DAYS = 7;
 export const ASK_LEVEL_MAX = 3; // このレベルまでは、悪手を指した直後に説明を見るか訊く
 export const REVIEW_MAX = 3; // 1局で説明する手の数
 export const LEVEL_GAMES = 3; // 弱点をさがす直近の対局数。レベルもこの局数までは仮とする
+export const QUIZ_COUNT = 5; // 基礎練習1回の問題数
 export const LEVEL_START = 2; // 最初に当たる相手の段階
 export const OPPONENT_MISS = [0.6, 0.4, 0.25, 0.1, 0]; // 段階ごとの、相手がでたらめに指す割合
 export const MIN_PLIES = 20; // これより短い投了はレベルの判定に数えない

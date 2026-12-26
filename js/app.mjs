@@ -1,11 +1,13 @@
-import { ASK_LEVEL_MAX, CANDIDATES, LEVEL_GAMES, OPPONENT_NODES, PUNISH_PLIES } from "./config.mjs";
+import { ASK_LEVEL_MAX, CANDIDATES, LEVEL_GAMES, OPPONENT_NODES, PUNISH_PLIES, QUIZ_COUNT } from "./config.mjs";
 import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
 import { ensureIsolated } from "./isolate.mjs";
-import { judgeLevel, LEVEL_MAX, weakness } from "./level.mjs";
+import { CONCEPTS, makeQuiz } from "./coach.mjs";
+import { diagnose } from "./diagnose.mjs";
+import { judgeLevel, LEVEL_MAX } from "./level.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, positionFrom } from "./rules.mjs";
 import { needsExport, parseImport, Store } from "./store.mjs";
@@ -49,7 +51,7 @@ function show(name, ...children) {
 // 盤のある画面は高さに余りがないので、保存の失敗は上の行に出す（table の say）
 function drawNotice() {
   const el = app.querySelector(".notice");
-  const onBoard = ["game", "drill", "teach"].includes(app.dataset.screen);
+  const onBoard = ["game", "drill", "teach", "quiz"].includes(app.dataset.screen);
   el.textContent = onBoard ? "" : [store?.full && "保存できませんでした。書き出してください", notice].filter(Boolean).join(" ");
   el.hidden = !el.textContent;
 }
@@ -83,7 +85,7 @@ const level = () => judgeLevel(store.state.games);
 
 function levelCard() {
   const now = level();
-  const weak = weakness(store.state.games);
+  const [weak] = diagnose(store.state.games);
   const bar = h("div", { className: "steps" }, ...Array.from({ length: LEVEL_MAX }, (_, i) => h("i", { className: i < now.level ? "on" : "" })));
   bar.setAttribute("aria-hidden", "true");
   const goal = now.cleared ? "いちばん強い相手に勝ちました！"
@@ -91,9 +93,73 @@ function levelCard() {
   return h("div", { className: "card" },
     h("b", {}, `あなたのレベル：${now.level} / ${LEVEL_MAX}${now.games < LEVEL_GAMES ? "（仮）" : ""}`), bar,
     h("p", {}, goal),
-    weak ? h("p", {}, h("strong", {}, `今の弱点：${weak.what}`), `（直近${weak.games}局で${weak.count}回）`) : null,
-    weak ? h("p", {}, `気をつけること：${weak.habit}`) : null,
+    weak ? h("p", {}, "いちばんの弱点：", h("strong", {}, CONCEPTS[weak.id].name)) : null,
+    weak ? btn("どう直すか教わる", coach, "main") : null,
     now.games < LEVEL_GAMES ? h("small", {}, `あと${LEVEL_GAMES - now.games}局指すと、仮の判定が終わります。`) : null);
+}
+
+// ---- 弱点と直し方 ----
+
+const evidence = ({ id, fails, seen }) => (CONCEPTS[id].scene ? `${CONCEPTS[id].scene}が${seen}回あり、そのうち${fails.length}回で失敗しています。` : `${fails.length}回ありました。`);
+
+function coach() {
+  const [main, ...others] = diagnose(store.state.games);
+  const { name, why, steps } = CONCEPTS[main.id];
+  // 居玉のように、1手の失敗ではないものには、見せる手がない
+  const shown = main.fails.map(({ game, ply }) => ({ g: game, drop: game.drops.find((d) => d.ply === ply) })).filter((x) => x.drop);
+  show("coach",
+    h("h1", {}, "あなたの弱点と直し方"),
+    h("div", { className: "card" }, h("b", {}, name),
+      h("p", {}, `直近${main.games}局で、${evidence(main)}`
+        + (main.fails.length === 1 ? "まだ1回だけなので、はっきりとは言えません。" : "")),
+      h("p", {}, why)),
+    h("div", { className: "card" }, h("b", {}, "指すたびに、これをやる"), h("ol", {}, ...steps.map((s) => h("li", {}, s)))),
+    makeQuiz(main.id, store.state.games, 1).length > 0 ? btn("基礎練習をする", () => practice(main.id), "main") : null,
+    shown.length > 0 ? btn(`自分の失敗を盤で見る（${shown.length}回）`, () => lesson(shown, 0, coach)) : null,
+    others.length > 0 ? h("p", {}, "ほかに見つかったこと") : null,
+    others.length > 0 ? h("ul", {}, ...others.map((o) => h("li", {}, `${CONCEPTS[o.id].name}（${o.fails.length}回）`))) : null,
+    h("small", {}, "盤とエンジンの点数から決めた推定です。直してから3局指すと、次の弱点に変わります。"),
+    btn("ホームへ", home));
+}
+
+// 自分の対局の局面で、弱点の見方だけを練習する。記録には残さない
+function practice(id) {
+  const quizzes = makeQuiz(id, store.state.games, QUIZ_COUNT);
+  let right = 0;
+
+  function ask(index) {
+    const { moves, ask: question, from, answers, why } = quizzes[index];
+    const t = table("quiz", coach);
+    const picked = new Set();
+    t.side.textContent = `${index + 1} / ${quizzes.length}`;
+    const draw = (marks, onTap = null) => t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST,
+      marks: { ...(from && { [from]: "sel" }), ...marks }, onTap });
+    const pick = (s) => {
+      if (s === from) return;
+      if (!picked.delete(s)) picked.add(s);
+      draw(Object.fromEntries([...picked].map((p) => [p, "pick"])), pick);
+    };
+    t.say(question, "全部さわって、答え合わせ");
+    t.buttons(btn("答え合わせ", check, "main"));
+    draw({}, pick);
+
+    function check() {
+      const wrong = [...picked].filter((s) => !answers.includes(s)), missed = answers.filter((s) => !picked.has(s));
+      const ok = wrong.length + missed.length === 0;
+      if (ok) right++;
+      draw(Object.fromEntries([...answers.map((s) => [s, picked.has(s) ? "hit" : "missed"]), ...wrong.map((s) => [s, "wrong"])]));
+      t.say(ok ? "正解！" : "おしい", ok ? "" : "緑: 正解　赤: 見落とし　灰: ちがう");
+      t.talk((missed.length > 0 ? missed : answers).map(why).join("\n"));
+      t.buttons(index < quizzes.length - 1 ? btn("次の問題", () => ask(index + 1), "main") : btn("おわり", done, "main"));
+    }
+  }
+
+  function done() {
+    show("coach", h("h1", {}, `${quizzes.length}問のうち、${right}問正解`),
+      h("p", {}, right === quizzes.length ? "全部見えています。対局でも、指すたびに同じところを見ましょう。" : "見落としたところは、対局でも見落としやすいところです。もう一度やると、別の局面が出ます。"),
+      btn("もう一度", () => practice(id), "main"), btn("弱点と直し方へ", coach), btn("ホームへ", home));
+  }
+  ask(0);
 }
 
 // ---- ホーム ----
@@ -292,7 +358,7 @@ function analysis(g) {
   const run = () => keepAwake(() => analyzeGame(g, engine, (done, total) => {
     if (!store.state.games.includes(g)) throw new Left(); // 解析中に別のデータを読み込んだ
     if (g.drops) { // 結果とドリルは一度に保存する
-      added = makeDrills(g, store.state.drills, today(), weakness(store.state.games)?.kind);
+      added = makeDrills(g, store.state.drills, today(), CONCEPTS[diagnose(store.state.games)[0]?.id]?.kind);
       store.state.drills.push(...added);
     }
     if (id === visit) progress.textContent = `解析中 ${done} / ${total}`;
@@ -311,13 +377,14 @@ function analysis(g) {
 
 function result(g, addedCount = 0) {
   const picked = pickForReview(g.drops);
+  const teach = (i) => lesson(picked.map((drop) => ({ g, drop })), i, () => result(g));
   // この対局が最後なら、その前と比べてレベルの上がり下がりを知らせる
   const { games } = store.state;
   const now = level().level, before = games.at(-1) === g ? judgeLevel(games.slice(0, -1)).level : now;
   const ready = todaysDrills(store.state.drills, today()).length;
   const label = (d) => explain(g.moves.slice(0, d.ply), { best: [], line: [], ...d }).title;
   const items = picked.map((d, i) => {
-    const el = btn("", () => lesson(g, picked, i));
+    const el = btn("", () => teach(i));
     el.append(h("b", {}, label(d)), h("small", {}, `${d.ply + 1}手目 ${moveName(positionFrom(g.moves.slice(0, d.ply)), d.move)}`));
     return el;
   });
@@ -327,7 +394,7 @@ function result(g, addedCount = 0) {
       now > before ? "次は、もう少し強い相手です。" : "次は、もう少し弱い相手です。ドリルで弱点を直してから、また上がりましょう。"),
     picked.length === 0 ? h("p", {}, "大きく悪い手はありませんでした。") : h("p", {}, "この対局で悪かった手です。盤で1手ずつ説明します。"),
     picked.length > 0 ? h("div", { className: "list" }, ...items) : null,
-    picked.length > 0 ? btn("説明を見る", () => lesson(g, picked, 0), "main") : null,
+    picked.length > 0 ? btn("説明を見る", () => teach(0), "main") : null,
     levelCard(),
     addedCount > 0 ? h("p", {}, `ドリルに${addedCount}問加えました。`) : null,
     ready > 0 ? btn(`今日のドリル（${ready}問）`, () => drills()) : null,
@@ -348,12 +415,11 @@ function playSteps(t, moves, { title, steps }, back, ending) {
 }
 
 // 悪かった手を1つずつ、盤を動かしながら説明する
-function lesson(g, picked, index) {
+function lesson(items, index, back) {
   const t = table("teach", home);
-  const drop = picked[index];
+  const { g, drop } = items[index];
   const moves = g.moves.slice(0, drop.ply);
-  const back = () => result(g);
-  t.side.textContent = `${index + 1} / ${picked.length}`;
+  t.side.textContent = `${index + 1} / ${items.length}`;
 
   async function start() {
     t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST, lastMove: moves.at(-1) });
@@ -371,8 +437,8 @@ function lesson(g, picked, index) {
       Object.assign(drop, filled);
       if (!save()) return;
     }
-    playSteps(t, moves, explain(moves, drop), back, [btn("一覧へ", back),
-      index < picked.length - 1 ? btn("次の悪かった手", () => lesson(g, picked, index + 1), "main") : btn("おわり", home, "main")]);
+    playSteps(t, moves, explain(moves, drop), back, [btn("もどる", back),
+      index < items.length - 1 ? btn("次の悪かった手", () => lesson(items, index + 1, back), "main") : btn("おわり", home, "main")]);
   }
   start();
 }

@@ -1,7 +1,7 @@
 import { Position } from "../vendor/tsshogi/position.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 import { handPieceTypes, unpromotedPieceType } from "../vendor/tsshogi/piece.mjs";
-import { MAX_PLIES } from "./config.mjs";
+import { LOSS_MIN, MAX_PLIES } from "./config.mjs";
 
 const VALUES = { pawn: 1, lance: 3, knight: 4, silver: 5, gold: 6, bishop: 8, rook: 10, king: Infinity };
 
@@ -116,4 +116,34 @@ export function playable(moves, line) {
     try { play(pos, usi); return false; } catch { return true; }
   });
   return end < 0 ? line : line.slice(0, end);
+}
+
+// square の駒を手番の側が取り、安い駒から順に取り合ったとき、手番の側が得する点。損なら取らないので0
+export function exchangeGain(pos, square) {
+  const target = pos.board.at(Square.newByUSI(square));
+  if (!target || target.color === pos.color) return 0;
+  const to = Square.newByUSI(square);
+  const from = pos.listAttackers(to).filter((s) => pos.board.at(s).color === pos.color)
+    .sort((a, b) => pieceValue(pos.board.at(a).type) - pieceValue(pos.board.at(b).type));
+  for (const s of from) {
+    const plain = pos.createMove(s, to);
+    const move = [plain, plain?.withPromote()].find((m) => m && pos.isValidMove(m));
+    if (!move) continue;
+    const next = pos.clone();
+    next.doMove(move);
+    return Math.max(0, pieceValue(target.type) - exchangeGain(next, square));
+  }
+  return 0;
+}
+
+// 手番の側が取って大きく得する、相手の駒のマス
+export const takeable = (pos) => pos.board.listNonEmptySquares()
+  .filter((s) => pos.board.at(s).color !== pos.color && pos.board.at(s).type !== "king")
+  .map((s) => s.usi).filter((s) => exchangeGain(pos, s) >= LOSS_MIN);
+
+// 手番だけを相手に移した局面
+export function passed(pos) {
+  const next = pos.clone();
+  next.setColor(opponentOf(pos.color));
+  return next;
 }

@@ -25,7 +25,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-
 .threatened { background: #e04a3a; color: #fff; box-shadow: inset 0 0 0 3px #7c1409; }
 .threatened .promoted { color: #ffe3a0; }
 .sel { background: #ffe95e; color: #222; }
-.dest, .to { background: #9fd6ff; }
+.dest, .to, .pick { background: #9fd6ff; }
 .to { box-shadow: inset 0 0 0 3px #1a73e8; }
 
 .hand { display: flex; align-items: center; gap: 3px; height: 40px; padding: 0 6px; font-size: 13px; }
@@ -43,8 +43,8 @@ h1 { font-size: 20px; margin: 0; }
 .notice { margin: 0; padding: 8px 12px; background: #fff1c9; border-bottom: 1px solid #d9b54a; font-size: 14px; }
 .warn { color: #8a4b00; }
 [data-screen="home"], [data-screen="result"], [data-screen="stale"], [data-screen="blocked"] { font-size: 15px; line-height: 1.6; }
-#app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"]) { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
-#app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"]) p, ul { margin: 0; }
+#app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"], [data-screen="quiz"]) { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+#app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"], [data-screen="quiz"]) p, ul { margin: 0; }
 ul { padding-left: 1.2em; }
 
 button:not(.cell, .piece, .promote button) { min-height: 46px; padding: 0 12px; border: 0; border-radius: 10px; background: #ddd6c6; font-size: 15px; }
@@ -82,3 +82,8 @@ button:disabled:not(.cell, .piece) { opacity: .45; }
 .list small { display: block; color: #6a4a16; }
 summary { min-height: 32px; font-weight: 700; }
 ol { margin: 0; padding-left: 1.4em; }
+.hit { background: #8fd19a; box-shadow: inset 0 0 0 3px #1d7a33; }
+.missed { background: #f0a48a; box-shadow: inset 0 0 0 3px #b3261e; }
+.wrong { background: #c9c3b6; }
+.card p { margin: 6px 0 0; }
+.card > button { width: 100%; margin-top: 8px; }

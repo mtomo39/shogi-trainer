@@ -146,7 +146,7 @@ check("振り返り: 前の版の対局でも、盤で1手ずつ説明する", a
   await see(page, "動かした先が、相手の駒が来られるマスでした。");
   await button(page, "次へ");
   await see(page, "かわりの手の例です");
-  await button(page, "一覧へ");
+  await button(page, "もどる");
   await screen(page, "result");
   assert.ok((await saved(page)).games[0].drops[0].line.length > 0);
 });
@@ -200,7 +200,6 @@ check("レベル: 勝つと上がり、弱点と次の目標が出る", async ({
   // 相手の玉を G*5b で詰ませる直前
   const moves = "2h4h 5c5d 2g2f 6a6b 4h1h 2c2d 5i5h 4c4d 7g7f 8b9b 8h4d 4a3b 6i7h 1c1d 4d6b+ 5a4a".split(" ");
   await seed(page, { games: [BAD_GAME], current: { id: "c", startedAt: "", moves, assist: false, level: 2, result: null, by: null, evals: Array(16).fill(EV), drops: null } });
-  await see(page, "今の弱点：駒を損する手（直近1局で1回）");
   await button(page, "続きから");
   await tap(page, '[data-hand="black-gold"]');
   await tap(page, sq("5b"));
@@ -210,6 +209,37 @@ check("レベル: 勝つと上がり、弱点と次の目標が出る", async ({
   await see(page, "レベル3に上がりました！", 15000);
   await button(page, "ホームへ");
   await see(page, "レベル3の相手と対局する");
+});
+// 4四の角を取られるまま放っておく。10手目からの局面で基礎練習を作れる
+const WEAK_MOVES = "7g7f 3c3d 8h4d 9c9d 9g9f 9d9e 9f9e 1c1d 1g1f 1d1e 1f1e 2b4d".split(" ");
+const WEAK_GAME = { ...BAD_GAME, moves: WEAK_MOVES, evals: WEAK_MOVES.concat("").map((_, i) => (i === 11 ? { score: { cp: 900 }, pv: [] } : EV)),
+  drops: [{ ply: 10, move: "1f1e", drop: 900, kind: "material" }] };
+check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [WEAK_GAME] });
+  await see(page, "ねらわれている駒に気づいていない");
+  await button(page, "どう直すか教わる");
+  await see(page, "そのうち1回で失敗しています");
+  await see(page, "まだ1回だけ");
+  await button(page, "基礎練習をする");
+  await see(page, "取られると損する自分の駒は？");
+  await fits(page);
+  await tap(page, sq("9e"));
+  await tap(page, sq("9e")); // さわり直すと消える
+  assert.deepEqual(await list(page, ".pick"), []);
+  await button(page, "答え合わせ");
+  assert.deepEqual(await list(page, ".missed"), ["4d"]);
+  await see(page, "4四の角は、相手の2二の角と4三の歩に取られます。");
+  await fits(page);
+  await button(page, "次の問題");
+  await tap(page, sq("4d"));
+  await button(page, "答え合わせ");
+  await see(page, "正解！");
+  await button(page, "おわり");
+  await see(page, "2問のうち、1問正解");
+  await button(page, "弱点と直し方へ");
+  await button(page, "自分の失敗を盤で見る（1回）");
+  await see(page, "11手目に、あなたが指した手です", 10000);
 });
 check("盤: 外に数字が出て、マスの列と段に合う", async ({ context, url }) => {
   const page = await startGame(context, url);

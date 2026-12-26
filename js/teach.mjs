@@ -3,7 +3,7 @@ import { squareName } from "./board.mjs";
 import { LOSS_MIN, LOSS_PLIES } from "./config.mjs";
 import { exchange, legalMoves, pieceValue, positionFrom, threatenedPieces } from "./rules.mjs";
 
-const NAMES = { pawn: "歩", lance: "香", knight: "桂", silver: "銀", gold: "金", bishop: "角", rook: "飛車", king: "玉",
+export const NAMES = { pawn: "歩", lance: "香", knight: "桂", silver: "銀", gold: "金", bishop: "角", rook: "飛車", king: "玉",
   promPawn: "と金", promLance: "成香", promKnight: "成桂", promSilver: "成銀", horse: "馬", dragon: "龍" };
 const WHO = { black: "あなた", white: "相手" };
 const GENERIC_PLIES = 3; // 理由を言えない手で見せる、相手の返しの手数
