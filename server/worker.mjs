@@ -26,9 +26,10 @@ async function exchange(db, { since, items }) {
   const puts = good.map(({ kind, id, at, body }) => db.prepare(PUT).bind(kind, id, Math.min(at, now), JSON.stringify(body)));
   const rows = (await db.batch([...puts, db.prepare(GET).bind(since, ITEMS + 1)])).at(-1).results;
   const page = rows.slice(0, ITEMS);
-  const sent = new Set(good.map((x) => `${x.kind}/${x.id}/${Math.min(x.at, now)}`));
+  // 送ったとおりに入った件は返さない。同じ時刻で断られた件は中身が違うので返る
+  const sent = new Set(good.map((x) => `${x.kind}/${x.id}/${Math.min(x.at, now)}/${JSON.stringify(x.body)}`));
   return {
-    items: page.filter((r) => !sent.has(`${r.kind}/${r.id}/${r.at}`)).map(({ kind, id, at, body }) => ({ kind, id, at, body: JSON.parse(body) })),
+    items: page.filter((r) => !sent.has(`${r.kind}/${r.id}/${r.at}/${r.body}`)).map(({ kind, id, at, body }) => ({ kind, id, at, body: JSON.parse(body) })),
     cursor: page.at(-1)?.seq ?? since,
     more: rows.length > ITEMS,
     now,

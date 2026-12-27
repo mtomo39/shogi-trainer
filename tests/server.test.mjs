@@ -88,3 +88,8 @@ test("OPTIONS には、許すアドレスだけに答える", async () => {
   assert.match(ok.headers.get("access-control-allow-headers"), /authorization/);
   assert.equal((await call(env, null, { method: "OPTIONS", origin: "https://other.example" })).status, 403);
 });
+test("同じ時刻で断られた件の答えには、先に入ったほうが入る", async () => {
+  const env = fakeEnv();
+  await sync(env, [item("a", 5, { v: 1 })]);
+  assert.deepEqual((await sync(env, [item("a", 5, { v: 2 })])).items, [item("a", 5, { v: 1 })]);
+});

@@ -139,7 +139,8 @@ test("練習の間違いの原因は、知っているものだけ読み込め�
   const load = (causes) => parseImport(JSON.stringify({ ...store.state, causes })).causes;
   assert.deepEqual(load(undefined), []);
   const ok = [{ date: "2026-12-26", id: "far", type: "bishop" }, { date: "2026-12-26", id: "scan" }];
-  assert.deepEqual(load(ok), ok);
+  assert.deepEqual(load(ok).map(({ key, ...c }) => c), ok); // key は前の版の記録にはないので、読み込むときに付ける
+  assert.equal(new Set(load(ok).map((c) => c.key)).size, 2);
   for (const bad of [[{ date: "2026-12-26", id: "nazo" }], [{ date: "x", id: "scan" }], [{ date: "2026-12-26", id: "far" }], [{ date: "2026-12-26", id: "far", type: "x" }], "x"]) {
     assert.throws(() => load(bad), /練習の記録/);
   }

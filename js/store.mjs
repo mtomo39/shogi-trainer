@@ -12,6 +12,9 @@ const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills
 // 時刻だけでは、2台で同時に作ったときに重なる
 export const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+// 前の版のつまずきには ID がない
+const withKeys = (causes) => causes.map((c) => (c.key === undefined ? { key: newId(), ...c } : c));
+
 export class SaveError extends Error {
   constructor(code) {
     super(code === "stale" ? "別のタブで更新されました" : "保存できませんでした");
@@ -33,6 +36,7 @@ export class Store {
       if (state?.version !== 1) throw new Error("版が違います");
       state.bogin ??= newCourse(); // 前の版の記録にはない
       state.practices ??= [];
+      state.causes = withKeys(state.causes ?? []);
       this.state = state;
     } catch {
       storage.setItem(`${KEY}-broken`, text);
@@ -170,7 +174,7 @@ export function parseImport(text) {
   practices.forEach(checkPractice);
   const bogin = s.bogin === undefined ? newCourse() : checkCourse(s.bogin);
   const { current, games, drills, firstUsed, lastExport } = s;
-  return { ...emptyState(), current: current ?? null, games, drills, causes, bogin, practices, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
+  return { ...emptyState(), current: current ?? null, games, drills, causes: withKeys(causes), bogin, practices, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
 }
 
 export function needsExport({ firstUsed, lastExport }, today) {
