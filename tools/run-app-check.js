@@ -820,7 +820,7 @@ check("共有: 受け取り中に対局を始めても、記録は途中で変�
   await b.browserContext().close();
 });
 check("共有: 合言葉がちがえば入れ直せて、記録は残る", async ({ context, url }) => {
-  desk("sharecheck0000004");
+  desk("share-check-0000004");
   const page = await open(context, url);
   await seed(page, { games: [GAME("1")] });
   await button(page, "合言葉を入れる");
@@ -833,7 +833,7 @@ check("共有: 合言葉がちがえば入れ直せて、記録は残る", async
   await link(page, "wrongcode00000000");
   await see(page, "合言葉がちがいます");
   assert.equal((await saved(page)).games.length, 1);
-  await link(page, "sharecheck0000004");
+  await link(page, "share-check-0000004");
   await see(page, "全部送りました");
 });
 check("共有: 読み込みは足りない件だけを足す", async ({ context, url }) => {

@@ -27,7 +27,7 @@ node tools/run-bogin-sim.mjs open 3          # 棒銀の案内どおりに指し
 ### 記録の共有
 
 `server/` は、記録を受け取って別の端末に渡す Cloudflare Worker（データベースは D1）。合言葉は Worker の秘密の設定 `APP_CODE` に英数字16文字以上で登録し、このリポジトリには書かない。
-`js/config.mjs` の `SYNC_URL` が受付のアドレス。手元の画面確認では、本物のかわりに手元で動かした受付を使う。
+入口は `server/entry/`（Cloudflare Pages）で、`js/config.mjs` の `SYNC_URL` がそのアドレス。手元の画面確認では、本物のかわりに手元で動かした受付を使う。
 
 調整する値は `js/config.mjs` にまとめてある。
 

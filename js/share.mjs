@@ -2,7 +2,7 @@
 import { SYNC_URL } from "./config.mjs";
 import { addMissing, exchange, newLink, openLink, saveLink, stamp } from "./sync.mjs";
 
-const CODE = /^[A-Za-z0-9]{16,}$/;
+const CODE = /^[A-Za-z0-9-]{16,}$/; // iPhone が作るパスワードにはハイフンが入る
 
 export function createShare({ h, btn, show, home, redraw, isHome, save, setNotice, store }) {
   let link = null; // 合言葉を入れていなければ null
