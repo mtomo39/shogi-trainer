@@ -15,3 +15,8 @@ namespace_id = "2801"
   [ratelimits.simple]
   limit = 30
   period = 60
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shogi-records"
+database_id = "a70e6ca9-34d9-4ce1-93aa-e0714db8071f"
