@@ -528,8 +528,11 @@ check("棒銀: 段階1を案内どおりに指すと、段階2へ進む", async 
   await follow(page);
   await see(page, "成功！");
   await see(page, "段階2に進みました");
-  const { bogin: b, games, current } = await saved(page);
+  const { bogin: b, games, current, practices } = await saved(page);
   assert.equal(b.stage, 2);
+  assert.equal(practices.length, 1);
+  assert.deepEqual([practices[0].result, practices[0].stage, practices[0].foe, practices[0].retry, practices[0].stops], ["dragon", 1, "open", false, []]);
+  assert.ok(practices[0].moves.length >= 10);
   for (const w of ["bogin", "square", "promote"]) assert.ok(b.words.includes(w), w);
   assert.deepEqual([games, current], [[], null]);
   await button(page, "次の段階へ");
@@ -565,7 +568,9 @@ check("棒銀: 聞かれて間違えると、つまずきを判断して残す",
   await tap(page, sq("5e"));
   await button(page, "答え合わせ");
   await see(page, "駒の見分け方");
-  assert.equal((await saved(page)).causes.length, 1);
+  const { causes, practices } = await saved(page);
+  assert.equal(causes.length, 1);
+  assert.equal(practices[0].stops[0].cause.id, causes[0].id);
   await button(page, "もう一度考える");
   await tap(page, sq("3c"));
   await button(page, "答え合わせ");
@@ -594,6 +599,16 @@ check("棒銀: 目標と違っても損のない手は止めない", async ({ co
   await myTurn(page, 3);
   await see(page, "さっきの手でも、かまいません。");
   await fits(page);
+});
+check("棒銀: 止められた手と、途中でやめた回が残る", async ({ context, url }) => {
+  const page = await bogin(context, url, { stage: 2 });
+  await myTurn(page, 1);
+  assert.deepEqual((await saved(page)).practices ?? [], []);
+  await blunder(page);
+  await button(page, "ホーム");
+  const { practices: [run], ...rest } = await saved(page);
+  assert.equal(rest.current, null);
+  assert.deepEqual([run.stops, run.moves.length, run.result], [[{ ply: 2, move: "8h3c+" }], 2, null]);
 });
 check("棒銀: 段階5で止められたら、ホームへ戻っても0回から", async ({ context, url }) => {
   const page = await bogin(context, url, { stage: 5, done: ["open", "solid"] });

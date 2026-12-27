@@ -14,7 +14,7 @@ import { judgeLevel, LEVEL_MAX } from "./level.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, playable, positionFrom } from "./rules.mjs";
 import { matesWithin } from "./score.mjs";
-import { needsExport, parseImport, Store } from "./store.mjs";
+import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
 
@@ -179,7 +179,7 @@ function poseQuiz(t, quiz, { talk = "", onSolved, onReveal, onCause = () => 1 })
 
   function teach(cause) {
     const { id, type } = cause;
-    store.state.causes = [...(store.state.causes ?? []), { date: today(), id, ...(type && { type }) }].slice(-CAUSES_MAX);
+    store.state.causes = [...(store.state.causes ?? []), { key: newId(), date: today(), id, ...(type && { type }) }].slice(-CAUSES_MAX);
     if (!save()) return;
     const n = onCause({ id, type });
     t.say(causeName(cause), n > 1 ? `今日${n}回目。ここがわかっていません` : "たぶん、ここがわかっていません");
@@ -262,7 +262,7 @@ function home() {
 
 function startGame(moves = [], rated = { level: level().level }) {
   store.state.firstUsed ??= today();
-  store.state.current = { id: String(Date.now()), startedAt: new Date().toISOString(), moves, assist: false,
+  store.state.current = { id: newId(), startedAt: new Date().toISOString(), moves, assist: false,
     ...rated, result: null, by: null, evals: [], drops: null };
   if (save()) game();
 }

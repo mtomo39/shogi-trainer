@@ -6,6 +6,7 @@ import { BOGIN_EVEN, BOGIN_MOVES, RECHECK_DAYS } from "./config.mjs";
 import { CHECK, finish, GOAL_ONLY, LAST, LEARN_MAX, pickFoe, status } from "./course.mjs";
 import { gameEnd, positionFrom } from "./rules.mjs";
 import { toCp } from "./score.mjs";
+import { newId } from "./store.mjs";
 import { describe } from "./teach.mjs";
 
 const STAGES = ["守らない相手", "金だけで守る相手", "正しく守る相手", "目標だけを見て指す", "助けなしで3回続ける", "別の日にもう一度"];
@@ -61,7 +62,7 @@ export function createBogin(ui) {
       btn("ホームへ", home));
   }
 
-  // 1回の練習。途中は保存しないので、閉じたら最初から。again は「もう1回」で、段階の始めの説明を出さない
+  // 1回の練習。指した手は記録に残すが、閉じたら最初から。again は「もう1回」で、段階の始めの説明を出さない
   function start(stage, again = false) {
     const real = stage === CHECK || (stage === course().stage && !course().passed); // やり直しなら false
     const foe = pickFoe(stage, real ? course().done : []), plan = makePlan(foe), moves = [];
@@ -73,6 +74,15 @@ export function createBogin(ui) {
     const taught = new Set(); // この回で説明した目標
     let note = ""; // 次の自分の番に、先頭に付ける文
     ui.state().firstUsed ??= today();
+    const run = { id: newId(), startedAt: new Date().toISOString(), stage, foe, retry: !real, moves: [], stops: [], result: null };
+
+    // 自分の1手目から記録に残す
+    function keep(more = {}) {
+      const { practices } = ui.state();
+      Object.assign(run, { moves: [...moves] }, more);
+      if (!practices.includes(run)) practices.push(run);
+      return save();
+    }
 
     const view = (more = {}) => t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST, lastMove: moves.at(-1), ...more });
     // エンジンを使う処理。画面を離れたら捨て、止まったら同じ局面からやり直せるようにする
@@ -136,6 +146,7 @@ export function createBogin(ui) {
     function played(usi) {
       note = "";
       moves.push(usi);
+      if (!keep()) return;
       const over = gameEnd(moves);
       if (over) return end(over.result === "win" ? "mate" : over.result);
       const guided = advice?.move === usi; // 案内した手は、調べ直しの揺れで止めない
@@ -143,9 +154,13 @@ export function createBogin(ui) {
         const { lines } = await engine.search(moves, SEARCH);
         return { stop: guided ? null : await findStop(moves, lines[0], engine), reply: foeMove(moves, foe, plan, lines) };
       }, ({ stop, reply }) => {
-        if (stop) return halt(stop);
+        if (stop) {
+          moves.pop();
+          return halt(stop, usi);
+        }
         if (helped && !guided && advice.goal !== "defend" && !(usi in GOALS[advice.goal].moves)) note = "さっきの手でも、かまいません。";
         moves.push(reply);
+        if (!keep()) return;
         const over = gameEnd(moves);
         if (over) end(over.result);
         else turn();
@@ -153,23 +168,26 @@ export function createBogin(ui) {
     }
 
     // 悪い手を止めて教え、指す前にもどす
-    function halt({ quiz, title, steps }) {
+    function halt({ quiz, title, steps }, usi) {
+      const stop = { ply: moves.length, move: usi };
+      if (!keep({ stops: [...run.stops, stop] })) return;
       const first = !stopped;
       stopped = true;
       // 助けなしの段階では、その場で失敗を残す。ホームへ戻っても取り消せない
       if (first && real && !helped && !setCourse(finish(course(), { stage, foe, won: false, stopped }, today()))) return;
       const lost = first && real && stage === GOAL_ONLY + 1 ? "続けた回数は0に戻ります。" : "";
-      const redo = () => { moves.pop(); ask(); };
-      const again = () => btn("指し直す", redo, "main");
+      const again = () => btn("指し直す", ask, "main");
       if (!quiz) {
-        return withWords(t, moves, title + steps.map((s) => s.text).join(""), () => ui.playSteps(t, moves.slice(0, -1), { title, steps }, redo, [again()]));
+        return withWords(t, [...moves, usi], title + steps.map((s) => s.text).join(""), () => ui.playSteps(t, moves, { title, steps }, ask, [again()]));
       }
       ui.poseQuiz(t, quiz, { talk: `ちょっと待ってください。${lost}\n今の手のあと、次は相手の番です。相手に取られると損する、あなたの駒を全部さわってください。`,
         onSolved: (_, retry) => ui.showAnswer(t, quiz, retry ? "できました！" : "見えています", "指す前に、同じことを確かめましょう。\n", again()),
-        onReveal: () => ui.showAnswer(t, quiz, "答え", "", again()) });
+        onReveal: () => ui.showAnswer(t, quiz, "答え", "", again()),
+        onCause(cause) { stop.cause ??= cause; save(); return 1; } });
     }
 
     function end(result) {
+      if (!keep({ result })) return;
       const won = ["dragon", "gain", "file3", "mate"].includes(result);
       const before = course();
       const settled = !helped && stopped; // 止めたときに、もう残した
