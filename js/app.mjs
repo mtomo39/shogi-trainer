@@ -663,5 +663,10 @@ function start() {
 const giveUp = () => app.replaceChildren(h("h1", {}, "この端末では動かせません"),
   h("p", {}, "エンジンに必要な機能が使えません。"), h("a", { href: "check.html" }, "くわしく調べる"));
 
+// 画面は375×553に収まるように作ってあるので、iPad では収まる範囲で全体を大きくする
+const fit = () => { app.style.zoom = innerWidth >= 700 ? Math.max(1, Math.min(innerWidth / 375, innerHeight / 553)) : 1; };
+addEventListener("resize", fit);
+fit();
+
 if (ensureIsolated(giveUp)) start();
 else app.replaceChildren(h("p", { role: "status" }, "準備中…"));

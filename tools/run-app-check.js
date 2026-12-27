@@ -724,6 +724,37 @@ check("棒銀: 中断中の対局があれば、続きのボタンを出さな�
   assert.equal((await saved(page)).current.moves.length, 2);
 });
 
+// ---- iPad ----
+const boardWidth = (page) => page.$eval(".board", (e) => e.getBoundingClientRect().width);
+for (const [name, width, height, least] of [["縦", 768, 954, 600], ["横", 1024, 698, 430]]) {
+  check(`iPad: ${name}向きで盤が大きくなり、はみ出さない`, async ({ context, url }) => {
+    const page = await open(context, url);
+    await seed(page, course({ stage: 2 }));
+    await page.setViewport({ width, height, hasTouch: true });
+    const inside = async () => assert.deepEqual(await page.evaluate(() => {
+      const { left, right } = document.querySelector("#app").getBoundingClientRect(), root = document.documentElement;
+      return [root.scrollWidth <= innerWidth, root.scrollHeight <= innerHeight, Math.abs(left + right - innerWidth) < 2];
+    }), [true, true, true], "はみ出すか、中央にない");
+    await button(page, "棒銀を練習する");
+    await screen(page, "bogin");
+    await inside();
+    await button(page, "ホーム");
+    await button(page, "レベル2の相手と対局する");
+    await see(page, "次の目標", 15000);
+    await inside();
+    assert.ok(await boardWidth(page) >= least, `盤の幅 ${await boardWidth(page)}`);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ipad-${width}.png` });
+    for (const s of ["7g", "7f"]) await page.touchscreen.tap(...await page.$eval(sq(s), (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+    await button(page, "指す");
+    await see(page, "3手目・あなたの番", 15000);
+    assert.equal(await page.$eval(sq("7f"), (e) => e.textContent), "歩");
+  });
+}
+check("iPhone: 大きさは変わらない", async ({ context, url }) => {
+  const page = await startGame(context, url);
+  assert.equal(await boardWidth(page), 364);
+});
+
 const freePort = () => new Promise((resolve) => {
   const s = net.createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
