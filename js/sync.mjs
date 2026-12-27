@@ -10,7 +10,6 @@ const OLDEST = 1; // 前からある件の時刻。どの新しい変更にも�
 // known は件ごとの [変えた時刻, 指紋, 送ったか]。送ったかは false、返事がまだの "tried"、true のどれか。first は最初の送受信が終わるまで true
 export const newLink = (code) => ({ code, cursor: 0, first: true, known: {}, skipped: 0 });
 export const saveLink = (storage, link) => storage.setItem(KEY, JSON.stringify(link));
-export const removeLink = (storage) => storage.removeItem(KEY);
 
 // recovered は、記録が壊れて新しく始めたか。控えだけが残ると受け取り直さないので、控えも始めに戻す
 export function openLink(storage, recovered) {

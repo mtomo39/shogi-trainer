@@ -14,6 +14,7 @@ import { judgeLevel, LEVEL_MAX } from "./level.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, playable, positionFrom } from "./rules.mjs";
 import { matesWithin } from "./score.mjs";
+import { createShare } from "./share.mjs";
 import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
@@ -235,6 +236,18 @@ function runQuiz(make) {
 // ---- ホーム ----
 
 function home() {
+  drawHome();
+  share.run();
+}
+
+// 受け取った記録で描き直すときは、見ている場所を動かさない
+function redrawHome() {
+  const y = scrollY;
+  drawHome();
+  scrollTo(0, y);
+}
+
+function drawHome() {
   const { state } = store;
   const pending = state.games.find((g) => g.drops === null);
   const count = todaysDrills(state.drills, today()).length;
@@ -255,7 +268,8 @@ function home() {
       h("li", {}, "終わると、悪かった手を盤で1手ずつ説明します。勝つとレベルが上がり、相手も強くなります。"),
       h("li", {}, "悪かった手の直前から、ドリルで指し直します。日をあけてまた出ます。")),
       h("p", {}, "「4四」は、盤の上の数字4と、右の漢字の四が交わるマスです。")),
-    needsExport(state, today()) ? h("p", { className: "warn" }, "最後の書き出しから7日以上たっています。書き出しておくと、データが消えても戻せます。") : null,
+    share.card(),
+    needsExport(state, today()) && !share.settled() ? h("p", { className: "warn" }, "最後の書き出しから7日以上たっています。書き出しておくと、データが消えても戻せます。") : null,
     h("div", { className: "row" }, btn("書き出し", exportFile), btn("読み込み", () => file.click())),
     file);
 }
@@ -289,9 +303,10 @@ async function importFile(input) {
   } catch (e) {
     return setNotice(e.message);
   }
-  if (!confirm(`対局${next.games.length}局とドリル${next.drills.length}問を読み込みます。今のデータはすべて置き換わります。`)) return;
+  const count = `対局${next.games.length}局とドリル${next.drills.length}問`, linked = share.linked();
+  if (!confirm(linked ? `${count}のうち、足りない分だけを足します。` : `${count}を読み込みます。今のデータはすべて置き換わります。`)) return;
   setNotice("");
-  if (save(() => store.replaceWith(next))) home();
+  if (save(() => store.replaceWith(linked ? share.merged(next) : next))) home();
 }
 
 // ---- 盤のある画面の共通部分 ----
@@ -366,6 +381,7 @@ function game(asked = 0) {
     store.state.games.push(current);
     store.state.current = null;
     if (!save()) return false;
+    share.run();
     if (by === "resign") { analysis(current); return false; }
     draw(false);
     t.say(RESULTS[result], REASONS[by]);
@@ -463,7 +479,7 @@ function analysis(g) {
 
   // 前の解析が止まりきる前に始めると、同じ局面を二重に数えてしまう
   lastAnalysis = lastAnalysis.then(() => (id === visit && !g.drops ? run() : null)).then(
-    () => { if (id === visit) result(g, added.length); },
+    () => { share.run(); if (id === visit) result(g, added.length); },
     (e) => {
       if (e instanceof Left || id !== visit) return;
       progress.textContent = "エンジンが止まりました";
@@ -584,7 +600,9 @@ function problem(queue, index) {
     const list = store.state.drills;
     const i = list.findIndex((d) => d.id === drill.id);
     list[i] = recordAnswer(list[i], correct, today());
-    return save();
+    if (!save()) return false;
+    share.run();
+    return true;
   }
 
   const study = async () => (studied ??= await studyDrill(engine, drill));
@@ -645,7 +663,9 @@ function problem(queue, index) {
 // ---- 棒銀練習 ----
 
 const bogin = createBogin({ h, btn, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
-  state: () => store.state, isCurrent: (id) => id === visit });
+  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run() });
+
+const share = createShare({ h, btn, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
 
 // ---- 起動 ----
 
@@ -657,6 +677,7 @@ function start() {
     return;
   }
   if (store.recovered) notice = "保存データが壊れていたので、控えを残して新しく始めます。書き出したファイルがあれば読み込んでください。";
+  share.open();
   home();
 }
 

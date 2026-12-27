@@ -3,6 +3,7 @@
 //   node run-app-check.js <URL>      公開ページを確かめる
 //   ONLY=文字 node run-app-check.js  名前にその文字を含む確認だけ
 const { spawn } = require("child_process");
+const http = require("http");
 const net = require("net");
 const path = require("path");
 const assert = require("assert/strict");
@@ -724,6 +725,134 @@ check("棒銀: 中断中の対局があれば、続きのボタンを出さな�
   assert.equal((await saved(page)).current.moves.length, 2);
 });
 
+// ---- 記録の共有 ----
+// 手元で動かす受付。合言葉ごとに別のデータベースにして、同時に走る確認を混ぜない
+const desks = new Map();
+const desk = (code) => { const d = { down: false, delay: 0, posts: 0 }; desks.set(code, d); return d; };
+async function startDesk(port, origin) {
+  const { default: worker } = await import("../server/worker.mjs");
+  const { fakeEnv } = await import("../tests/d1.mjs");
+  const none = fakeEnv({ ORIGIN: origin });
+  return http.createServer(async (req, res) => {
+    const code = (req.headers.authorization ?? "").replace("Bearer ", ""), d = desks.get(code);
+    if (d?.down) return req.socket.destroy();
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    if (d) { d.posts++; d.env ??= fakeEnv({ ORIGIN: origin, APP_CODE: code }); }
+    const reply = await worker.fetch(new Request(`http://localhost${req.url}`, { method: req.method, headers: req.headers, ...(req.method === "POST" && { body: Buffer.concat(chunks) }) }), d?.env ?? none);
+    if (d?.delay) await new Promise((r) => setTimeout(r, d.delay));
+    res.writeHead(reply.status, Object.fromEntries(reply.headers)).end(Buffer.from(await reply.arrayBuffer()));
+  }).listen(port);
+}
+async function link(page, code) {
+  await button(page, "合言葉を入れる");
+  await see(page, "今まで使っていた端末から");
+  await page.type("input[type=password]", code);
+  await button(page, "つなぐ");
+  await screen(page, "home");
+}
+const GAME = (id, day = "01") => ({ id, startedAt: `2026-12-${day}T00:00:00.000Z`, moves: ["7g7f", "3c3d"], assist: false, level: 2, result: "lose", by: "resign",
+  evals: [0, 0, 0].map((cp) => ({ score: { cp }, pv: [] })), drops: [] });
+const second = async (browser, url) => open(await browser.createBrowserContext(), url);
+const home = async (page) => { await button(page, "ホーム"); await screen(page, "home"); };
+
+check("共有: 合言葉を入れると、もう1台に対局、ドリル、段階が届く", async ({ browser, context, url }) => {
+  desk("sharecheck0000001");
+  const a = await open(context, url);
+  await seed(a, { ...course({ stage: 3 }), games: [GAME("1")], drills: [DRILL], lastExport: "2026-01-01" });
+  await see(a, "最後の書き出しから7日以上");
+  await link(a, "sharecheck0000001");
+  await see(a, "全部送りました");
+  assert.doesNotMatch(await a.evaluate(() => document.body.innerText), /最後の書き出し/, "催促が残っている");
+  const b = await second(browser, url);
+  await link(b, "sharecheck0000001");
+  await see(b, "今日のドリル（1問）");
+  await see(b, "段階3 / 6");
+  assert.deepEqual((await saved(b)).games.map((g) => g.id), ["1"]);
+  await b.reload(); await ready(b);
+  await see(b, "全部送りました");
+  assert.deepEqual(b.problems, []);
+  await b.browserContext().close();
+});
+check("共有: 合言葉がなければ通信しない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [GAME("1")] });
+  await see(page, "合言葉を入れると");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.endsWith("/sync"))), []);
+});
+check("共有: 通信が切れても対局でき、戻ると送られる", async ({ context, url }) => {
+  const d = desk("sharecheck0000002");
+  const page = await open(context, url);
+  await link(page, "sharecheck0000002");
+  await see(page, "全部送りました");
+  d.down = true;
+  await button(page, "レベル2の相手と対局する");
+  await play(page, "7g", "7f");
+  await see(page, "3手目・あなたの番", 15000);
+  await page.evaluate(() => { window.confirm = () => true; });
+  await button(page, "投了");
+  await button(page, "ホームへ");
+  await see(page, "まだ送っていない記録が1件あります");
+  d.down = false;
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await see(page, "全部送りました");
+});
+check("共有: 受け取り中に対局を始めても、記録は途中で変わらない", async ({ browser, context, url }) => {
+  const d = desk("sharecheck0000003");
+  const a = await open(context, url);
+  await seed(a, { games: [GAME("1")] });
+  await link(a, "sharecheck0000003");
+  await see(a, "全部送りました");
+  const b = await second(browser, url);
+  d.delay = 1500;
+  await link(b, "sharecheck0000003");
+  await button(b, "レベル2の相手と対局する");
+  await screen(b, "game");
+  await new Promise((r) => setTimeout(r, 2500));
+  await screen(b, "game");
+  assert.deepEqual((await saved(b)).games, []);
+  d.delay = 0;
+  await home(b);
+  await b.waitForFunction(() => JSON.parse(localStorage.getItem("shogi-trainer")).games.length === 1, { timeout: 5000 });
+  await button(b, "続きから");
+  await screen(b, "game");
+  await b.browserContext().close();
+});
+check("共有: 合言葉がちがえば入れ直せて、記録は残る", async ({ context, url }) => {
+  desk("sharecheck0000004");
+  const page = await open(context, url);
+  await seed(page, { games: [GAME("1")] });
+  await button(page, "合言葉を入れる");
+  for (const bad of ["short", "あいことばあいことばあいことばあい"]) {
+    await page.$eval("input[type=password]", (e, v) => { e.value = v; }, bad);
+    await button(page, "つなぐ");
+    await see(page, "英数字16文字以上");
+  }
+  await button(page, "やめる");
+  await link(page, "wrongcode00000000");
+  await see(page, "合言葉がちがいます");
+  assert.equal((await saved(page)).games.length, 1);
+  await link(page, "sharecheck0000004");
+  await see(page, "全部送りました");
+});
+check("共有: 読み込みは足りない件だけを足す", async ({ context, url }) => {
+  desk("sharecheck0000005");
+  const page = await open(context, url);
+  await seed(page, { games: [GAME("1", "02")] });
+  await link(page, "sharecheck0000005");
+  await see(page, "全部送りました");
+  const fs = require("fs"), file = path.join(require("os").tmpdir(), `shogi-check-${process.pid}.json`);
+  fs.writeFileSync(file, JSON.stringify({ version: 1, rev: 3, current: null, games: [GAME("0"), { ...GAME("1", "02"), result: "win" }], drills: [], firstUsed: null, lastExport: null }));
+  const asked = new Promise((resolve) => page.once("dialog", async (x) => { resolve(x.message()); await x.accept(); }));
+  await (await page.$("input[type=file]")).uploadFile(file);
+  assert.match(await asked, /足りない分だけを足します/);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("shogi-trainer")).games.length === 2, { timeout: 5000 });
+  fs.unlinkSync(file);
+  assert.deepEqual((await saved(page)).games.map((g) => [g.id, g.result]), [["0", "lose"], ["1", "lose"]]);
+  await see(page, "全部送りました");
+});
+
 // ---- iPad ----
 const boardWidth = (page) => page.$eval(".board", (e) => e.getBoundingClientRect().width);
 for (const [name, width, height, least] of [["縦", 768, 954, 600], ["横", 1024, 698, 430]]) {
@@ -760,16 +889,20 @@ const freePort = () => new Promise((resolve) => {
 });
 
 (async () => {
-  let url = process.argv[2], server;
+  let url = process.argv[2], server, records;
   if (!url) {
     const port = await freePort();
-    server = spawn(process.execPath, [path.join(__dirname, "serve-noheaders.js"), path.join(__dirname, ".."), String(port)]);
+    const recordsPort = await freePort();
+    records = await startDesk(recordsPort, `http://localhost:${port}`);
+    server = spawn(process.execPath, [path.join(__dirname, "serve-noheaders.js"), path.join(__dirname, ".."), String(port)],
+      { env: { ...process.env, SYNC_URL: `http://localhost:${recordsPort}/sync` } });
     await new Promise((resolve) => server.stdout.once("data", resolve));
     url = `http://localhost:${port}/`;
   }
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: "new" });
   let failed = 0;
-  const todo = checks.filter((c) => c.name.includes(process.env.ONLY || ""));
+  const todo = checks.filter((c) => c.name.includes(process.env.ONLY || "") && (records || !c.name.startsWith("共有")));
+  if (!records) console.log("「共有」の確認は、本物の記録に触らないように飛ばす");
   // エンジンを使う確認が多いので、同時に走らせるのは3つまで
   await Promise.all([0, 1, 2].map(async () => {
     for (let c; (c = todo.shift());) {
@@ -791,6 +924,8 @@ const freePort = () => new Promise((resolve) => {
   }));
   await browser.close();
   server?.kill();
+  records?.close();
+  records?.closeAllConnections();
   console.log(failed ? `${failed}件 失敗` : "全部 OK");
   process.exitCode = failed ? 1 : 0;
 })();

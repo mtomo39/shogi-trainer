@@ -192,6 +192,7 @@ export function createBogin(ui) {
       const before = course();
       const settled = !helped && stopped; // 止めたときに、もう残した
       if (real && !settled && !setCourse(finish(before, { stage, foe, won, stopped }, today()))) return;
+      ui.share();
       const after = course(), now = status(after, today());
       const [title, text] = {
         dragon: ["成功！飛車が入りました"],
