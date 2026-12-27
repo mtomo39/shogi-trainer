@@ -1,0 +1,17 @@
+name = "shogi-records"
+main = "worker.mjs"
+compatibility_date = "2026-10-18"
+workers_dev = true
+
+[vars]
+ORIGIN = "https://mtomo39.github.io"
+
+# 合言葉 APP_CODE は、wrangler secret put で登録する。ここには書かない
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "2801"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
