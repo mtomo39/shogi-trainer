@@ -2,6 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { achieved, findStop, foeMove, GOALS, guide, makePlan, nextGoal, SEARCH, tell, threats, WORDS, wordsIn } from "../js/bogin.mjs";
+import { INTRO, lesson, OPENING, review } from "../js/bogin-story.mjs";
 import { Engine } from "../js/engine.mjs";
 import { describe } from "../js/teach.mjs";
 import { balance, positionFrom } from "../js/rules.mjs";
@@ -23,7 +24,7 @@ test("目標は、盤だけから上の順に決まる", () => {
 test("手の順番が違っても、同じ盤なら同じ目標", () => {
   assert.equal(goal("6i7h 4a3b 2g2f 8c8d 2f2e 8d8e"), "silver");
 });
-test("8六に相手の歩が来たら、先に受ける", () => {
+test("8六に相手の歩が来たら、先に守る", () => {
   assert.equal(goal("2g2f 8c8d 2f2e 8d8e 3i3h 8e8f"), "defend");
 });
 test("王手されたら先に受け、玉のマスを示す", () => {
@@ -52,9 +53,9 @@ test("駒の点数の差は、初期局面で0、取った駒は2倍で動く", 
   assert.equal(balance(positionFrom(split("2g2f 8c8d 2f2e 7c7d 2e2d 1c1d 2d2c+"))), 2);
 });
 test("目標の名前と説明に、英字や空の値が出ない", () => {
-  for (const [id, { name, why }] of Object.entries(GOALS)) {
+  for (const [id, { name, why, moves }] of Object.entries(GOALS)) {
     assert.ok(name, id);
-    assert.doesNotMatch(name + why, /[a-z]|null|undefined/i, id);
+    assert.doesNotMatch(name + why + Object.values(moves).join(""), /[a-z]|null|undefined/i, id);
   }
 });
 
@@ -108,14 +109,14 @@ test("8七に成りこまれる手は、手順を見せる", async () => {
   assert.ok(stop.steps.some((s) => s.moves.at(-1) === "8f8g+" && s.marks["8g"] === "missed"));
   assert.equal(await findStop(m, line("", 299), engine(299)), null);
 });
-test("案内する手が止める手なら、最善手に替えて先に受ける", async () => {
+test("案内する手が止める手なら、最善手に替えて先に守る", async () => {
   const m = split("2g2f 3c3d 2f2e 2b3c 6i7h 3a2b 3i3h 4a3b 3h2g 8c8d 2g2f 5c5d");
   const calm = { search: async () => ({ lines: [line("", 0)] }) };
   const mate = { search: async (moves) => ({ lines: [moves.at(-1) === "3g3f" ? { score: { mate: 1, win: true }, pv: [] } : line("", 0)] }) };
   assert.deepEqual(await guide(m, [line("5i6h", 20)], calm), { goal: "file3", move: "3g3f" });
   assert.deepEqual(await guide(m, [line("5i6h", 20)], mate), { goal: "defend", move: "5i6h" });
 });
-test("先に受けるときは、エンジンの最善手を案内する", async () => {
+test("先に守るときは、エンジンの最善手を案内する", async () => {
   const m = split("2g2f 8c8d 2f2e 8d8e 3i3h 8e8f");
   assert.deepEqual(await guide(m, [line("8g8f", 0)], null), { goal: "defend", move: "8g8f" });
 });
@@ -145,15 +146,63 @@ test("言葉の説明も、目標の説明と指す手も、4行に収まる", (
   }
   const m = split("2g2f 8c8d 2f2e 7c7d 2e2d 2c2d 2h2d 1c1d");
   const longest = describe(positionFrom(m), "2d2c+", false);
-  for (const [id, { why }] of Object.entries(GOALS)) assert.ok(rows(`${why}\n${longest}`) <= 4, id);
+  for (const [id, { why, moves }] of Object.entries(GOALS)) {
+    for (const reason of [why, ...Object.values(moves)]) assert.ok(rows(`${reason}\n${longest}`) <= 4, `${id}: ${reason}`);
+  }
   assert.equal(WORDS.file2.marks.length, 9);
   assert.equal(WORDS.promote.marks.length, 27);
 });
-test("先に受ける理由を、盤に合わせて言う", () => {
+test("守るより得な手をすすめるときは、守ると言わない", () => {
+  const m = positionFrom(split("2g2f 8c8d 2f2e 4a3b 6i7h 8d8e 3i3h 7a6b 3h2g 5c5d 2g2f 6a5b 2e2d 2c2d 2f1e 5a4b 1e2d 8e8f 8g8f P*8e P*2c 8e8f P*8d 6b5c"));
+  assert.deepEqual(tell(m, "defend", "2c2b+"), { name: "駒を取る", why: "相手の角を取れます。守るより、こちらが得です。", squares: ["2b"] });
+  const risky = positionFrom(split("2g2f 3c3d 7g7f 2b8h+"));
+  assert.match(tell(risky, "defend", "9g9f").why, /今は、もっとよい手があります/);
+});
+test("先に守る理由を、盤に合わせて言う", () => {
   const say = (text, goal = "defend") => tell(positionFrom(split(text)), goal);
-  assert.deepEqual(say("7g7f 3c3d 5g5f 2b8h+ 7i8h B*7g"), { name: "先に受ける", why: "王手されています。玉を助けます。", squares: ["5i"] });
+  assert.deepEqual(say("7g7f 3c3d 5g5f 2b8h+ 7i8h B*7g"), { name: "先に守る", why: "王手されています。玉を助けます。", squares: ["5i"] });
   assert.match(say("2g2f 8c8d 2f2e 8d8e 3i3h 8e8f").why, /8筋に、相手の歩が来ています/);
-  assert.match(say("2g2f 3c3d 7g7f 2b8h+").why, /ねらわれています/);
+  assert.match(say("2g2f 3c3d 7g7f 2b8h+").why, /取られそうです/);
   assert.equal(say("2g2f 8c8d").name, "今は攻めない");
   assert.deepEqual(say("", "pawn"), { name: "歩を2五へ", why: GOALS.pawn.why, squares: ["2e"] });
+});
+
+const SOLID = split("2g2f 3c3d 2f2e 2b3c 6i7h 3a2b 3i3h 4a3b 3h2g 8c8d 2g2f 5c5d 3g3f 7a6b 3f3e 7c7d 3e3d 3c4b");
+const readable = (steps) => {
+  assert.ok(steps.length > 0);
+  for (const { text } of steps) {
+    assert.ok(rows(text) <= 4, text);
+    assert.doesNotMatch(text, /[a-z]|null|undefined|NaN/i);
+  }
+};
+test("棒銀とは何か、段階の始め、目標の説明は、1画面4行に収まる", () => {
+  readable(INTRO);
+  readable(Object.values(OPENING).map((text) => ({ text })));
+  for (const goal of Object.keys(GOALS).filter((g) => g !== "defend")) {
+    for (const m of [[], SOLID.slice(0, 12)]) readable(lesson(positionFrom(m), goal));
+  }
+});
+test("3筋を攻める理由は、2筋を守る駒を盤で数えて言う", () => {
+  const [first] = lesson(positionFrom(SOLID.slice(0, 12)), "file3");
+  assert.match(first.text, /4枚が、飛車の前を守っています/);
+  assert.deepEqual(Object.keys(first.marks).sort(), ["2b", "2c", "3b", "3c"]);
+});
+test("3筋の成功は、前の守り、進んだ駒、良くなったこと、成功の理由を順に話す", () => {
+  const steps = review(SOLID, "file3");
+  readable(steps);
+  assert.equal(steps.length, 4);
+  assert.deepEqual(steps[0].moves, SOLID.slice(0, 12));
+  assert.deepEqual(steps[1].marks, { "3d": "hit" });
+  assert.match(steps[2].text, /角は、3三から逃げました。\n駒の点数は、あなたが1点の得です/);
+  assert.match(steps[3].text, /なぜ成功？/);
+});
+test("飛車が成った成功と、駒を得した成功も、理由を話す", () => {
+  const dragon = review(split("2g2f 8c8d 2f2e 7c7d 2e2d 2c2d 2h2d 1c1d 2d2c+ 8d8e"), "dragon");
+  readable(dragon);
+  assert.deepEqual(dragon[0].marks, { "2c": "hit" });
+  const gain = review(split("2g2f 8c8d 2f2e 4a3b 6i7h 8d8e 3i3h 7a6b 3h2g 5c5d 2g2f 6a5b 2e2d 2c2d 2f1e 5a4b 1e2d 8e8f 8g8f P*2g 2h2g 7c7d P*2c 8b8f 2c2b+ P*2f 2b3b 3a3b 2g2h 9c9d"), "gain");
+  readable(gain);
+  assert.match(gain[0].text, /取った駒：角8点/);
+  assert.match(gain.at(-1).text, /なぜ成功？/);
+  assert.deepEqual(review([], "limit"), []);
 });

@@ -40,7 +40,7 @@ const walk = (moves, line) => line.map((usi, i) => {
 });
 
 // line の間に先手が取られた駒と取った駒。高い順
-function captures(moves, line) {
+export function captures(moves, line) {
   const taken = { white: [], black: [] };
   line.forEach((usi, i) => {
     const pos = positionFrom([...moves, ...line.slice(0, i)]);
@@ -51,7 +51,7 @@ function captures(moves, line) {
   return { lost: sort(taken.white), got: sort(taken.black) };
 }
 const names = (list) => list.map((c) => NAMES[c.type]).join("・");
-const points = (list) => list.map((c) => `${NAMES[c.type]}${pieceValue(c.type)}点`).join("、") || "なし";
+export const points = (list) => list.map((c) => `${NAMES[c.type]}${pieceValue(c.type)}点`).join("、") || "なし";
 
 const SLOGANS = {
   land: "動かす先に、相手は来られる？", target: "ねらわれている駒は、ない？", guard: "この駒は、だれかを守っていない？", later: "この駒は、取られない？",

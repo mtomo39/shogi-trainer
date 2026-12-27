@@ -388,12 +388,12 @@ function game(asked = 0) {
     const left = () => t.id !== visit || current.moves.length !== n;
     const search = (...args) => { if (left()) throw new Left(); return engine.search(...args); };
     try {
-      if (told?.n !== n) told = { n, goal: (await guide(moves, (await search(moves, SEARCH)).lines, { search })).goal };
+      if (told?.n !== n) told = { n, ...await guide(moves, (await search(moves, SEARCH)).lines, { search }) };
     } catch {
       return; // 目標が出なくても対局は続けられる
     }
     if (left()) return;
-    const { name, squares } = tell(positionFrom(moves), told.goal);
+    const { name, squares } = tell(positionFrom(moves), told.goal, told.move);
     t.say(`${n + 1}手目・あなたの番`, `次の目標：${name}`);
     t.mark(Object.fromEntries(squares.map((s) => [s, told.goal === "defend" ? "missed" : "hit"])));
   }
@@ -505,7 +505,7 @@ function playSteps(t, moves, { title, steps }, back, ending) {
     t.say(title, `説明 ${i + 1} / ${steps.length}`);
     t.talk(text);
     if (i === steps.length - 1) t.buttons(...ending);
-    else t.buttons(btn("戻る", () => (i === 0 ? back() : step(i - 1))), btn("次へ", () => step(i + 1), "main"));
+    else t.buttons(...(i > 0 || back ? [btn("戻る", () => (i === 0 ? back() : step(i - 1)))] : []), btn("次へ", () => step(i + 1), "main"));
   }
   step(0);
 }

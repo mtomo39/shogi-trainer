@@ -1,15 +1,15 @@
 // 棒銀練習の画面。ui は app.mjs の部品（盤のある画面、保存、聞き返しなど）
-import { achieved, findStop, foeMove, GOALS, guide, makePlan, nextGoal, SEARCH, tell, WORDS, wordsIn } from "./bogin.mjs";
+import { achieved, findStop, foeMove, GOALS, guide, makePlan, nextGoal, paint, SEARCH, tell, WORDS, wordsIn } from "./bogin.mjs";
+import { INTRO, lesson, OPENING, review } from "./bogin-story.mjs";
 import { moveName } from "./board.mjs";
 import { BOGIN_EVEN, BOGIN_MOVES, RECHECK_DAYS } from "./config.mjs";
 import { CHECK, finish, GOAL_ONLY, LAST, LEARN_MAX, pickFoe, status } from "./course.mjs";
-import { balance, gameEnd, positionFrom } from "./rules.mjs";
+import { gameEnd, positionFrom } from "./rules.mjs";
 import { toCp } from "./score.mjs";
 import { describe } from "./teach.mjs";
 
 const STAGES = ["守らない相手", "金だけで守る相手", "正しく守る相手", "目標だけを見て指す", "助けなしで3回続ける", "別の日にもう一度"];
 const NO_ASSIST = { attacks: false, threatened: false };
-const mark = (squares, name) => Object.fromEntries(squares.map((s) => [s, name]));
 
 export function createBogin(ui) {
   const { h, btn, engine, home, save, table, today } = ui;
@@ -28,14 +28,14 @@ export function createBogin(ui) {
     const { title, text, marks } = WORDS[id];
     t.say(title, "言葉の説明");
     t.talk(text);
-    t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST, marks: mark(marks, "hit") });
+    t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST, marks: paint(marks, "hit") });
     t.buttons(button);
   }
 
   function card() {
     const c = course(), now = status(c, today());
     const [title, text] = {
-      learn: [`棒銀練習　段階${c.stage} / ${LAST}`, `1手目から、棒銀という攻め方を身につけます。今の課題は「${STAGES[c.stage - 1]}」です。`],
+      learn: [`棒銀練習　段階${c.stage} / ${LAST}`, `棒銀は、飛車と銀の2枚で、相手の陣地に入る攻め方です。1手目から練習します。今の課題は「${STAGES[c.stage - 1]}」です。`],
       wait: [`棒銀練習　段階${c.stage} / ${LAST}`, "続きは明日です。日をあけても指せたら、合格です。"],
       passed: ["棒銀練習　合格", "いつでも練習できます。"],
       check: ["棒銀の確認", `合格から${RECHECK_DAYS}日たちました。まだ指せるか、確かめましょう。`],
@@ -44,6 +44,9 @@ export function createBogin(ui) {
       now === "wait" ? null : btn(now === "check" ? "棒銀を確認する" : "棒銀を練習する", () => start(now === "check" ? CHECK : c.stage), now === "passed" ? "" : "main"),
       btn("前の段階・言葉の意味", menu));
   }
+
+  // 棒銀とは何か。初めて練習するときと、「言葉の意味」から出す
+  const showIntro = (t, back, last) => ui.playSteps(t, [], { title: "棒銀ってなに？", steps: INTRO }, back, [last]);
 
   function menu() {
     const c = course();
@@ -54,12 +57,12 @@ export function createBogin(ui) {
         return h("div", { className: "card" }, h("b", {}, `段階${i + 1}　${done ? "終わり" : i + 1 === c.stage ? "今ここ" : "これから"}`), h("p", {}, name),
           done ? btn("やり直す", () => start(i + 1)) : null);
       }),
-      h("p", {}, "言葉の意味"), h("div", { className: "words" }, ...Object.keys(WORDS).map(word)),
+      h("p", {}, "言葉の意味"), h("div", { className: "words" }, btn("棒銀ってなに？", () => showIntro(table("bogin", home), menu, btn("もどる", menu, "main"))), ...Object.keys(WORDS).map(word)),
       btn("ホームへ", home));
   }
 
-  // 1回の練習。途中は保存しないので、閉じたら最初から
-  function start(stage) {
+  // 1回の練習。途中は保存しないので、閉じたら最初から。again は「もう1回」で、段階の始めの説明を出さない
+  function start(stage, again = false) {
     const real = stage === CHECK || (stage === course().stage && !course().passed); // やり直しなら false
     const foe = pickFoe(stage, real ? course().done : []), plan = makePlan(foe), moves = [];
     const helped = stage <= GOAL_ONLY; // 段階5からは助けなし
@@ -67,6 +70,7 @@ export function createBogin(ui) {
     const t = table("bogin", home);
     let stopped = false; // 一度でも手を止めたか
     let advice = null; // この番の案内 { goal, move }
+    const taught = new Set(); // この回で説明した目標
     let note = ""; // 次の自分の番に、先頭に付ける文
     ui.state().firstUsed ??= today();
 
@@ -75,7 +79,7 @@ export function createBogin(ui) {
     async function think(message, work, next) {
       view();
       t.say(message, label);
-      t.talk(stage <= LEARN_MAX ? "少し待ってください。" : ""); // 文があるあいだ盤は小さい。1手ごとに大きさを変えない
+      t.talk(helped ? "少し待ってください。" : ""); // 文があるあいだ盤は小さい。1手ごとに大きさを変えない
       t.buttons();
       let found;
       try {
@@ -111,11 +115,17 @@ export function createBogin(ui) {
         t.talk("");
         return t.ask(played);
       }
-      const { name, why, squares } = tell(pos, advice.goal), teach = stage <= LEARN_MAX;
-      const text = [note, teach && why, teach && describe(pos, advice.move, false)].filter(Boolean).join("\n");
+      const { name, why, squares } = tell(pos, advice.goal, advice.move), teach = stage <= LEARN_MAX;
+      if (teach && advice.goal !== "defend" && !taught.has(advice.goal)) {
+        const steps = lesson(pos, advice.goal).map((s) => ({ ...s, moves })), title = `次の目標：${name}`;
+        const go = btn("指してみる", () => { taught.add(advice.goal); ask(); }, "main");
+        return withWords(t, moves, title + steps.map((s) => s.text).join(""), () => ui.playSteps(t, moves, { title, steps }, null, [go]));
+      }
+      const reason = (teach && GOALS[advice.goal].moves[advice.move]) || why;
+      const text = [note, reason, teach && describe(pos, advice.move, false)].filter(Boolean).join("\n");
       withWords(t, moves, name + text, () => {
         const drop = advice.move[1] === "*";
-        view({ canMove: true, marks: { ...(advice.goal === "defend" ? mark(squares, "missed") : teach ? {} : mark(squares, "hit")),
+        view({ canMove: true, marks: { ...(advice.goal === "defend" ? paint(squares, "missed") : teach ? {} : paint(squares, "hit")),
           ...(teach && { ...(!drop && { [advice.move.slice(0, 2)]: "asked" }), [advice.move.slice(2, 4)]: "hit" }) } });
         t.say(`次の目標：${name}`, teach ? `${label}　${drop ? "持ち駒" : "青い駒"}を緑のマスへ` : label);
         t.talk(text);
@@ -134,7 +144,7 @@ export function createBogin(ui) {
         return { stop: guided ? null : await findStop(moves, lines[0], engine), reply: foeMove(moves, foe, plan, lines) };
       }, ({ stop, reply }) => {
         if (stop) return halt(stop);
-        if (helped && !guided && advice.goal !== "defend" && !GOALS[advice.goal].moves.includes(usi)) note = "さっきの手でも、かまいません。";
+        if (helped && !guided && advice.goal !== "defend" && !(usi in GOALS[advice.goal].moves)) note = "さっきの手でも、かまいません。";
         moves.push(reply);
         const over = gameEnd(moves);
         if (over) end(over.result);
@@ -164,35 +174,38 @@ export function createBogin(ui) {
       const before = course();
       const settled = !helped && stopped; // 止めたときに、もう残した
       if (real && !settled && !setCourse(finish(before, { stage, foe, won, stopped }, today()))) return;
-      const after = course(), now = status(after, today()), pos = positionFrom(moves);
+      const after = course(), now = status(after, today());
       const [title, text] = {
-        dragon: ["棒銀が決まりました！", "飛車が成って、龍になりました。"],
-        gain: ["棒銀が決まりました！", `駒を${balance(pos) / 2}点、得しました。`],
-        file3: ["棒銀が決まりました！", "相手は正しく守りました。それでも、3筋の攻めに切りかえられました。"],
-        mate: ["勝ちました！", "相手の玉を詰ませました。"],
-        limit: ["まだ決まっていません", `${BOGIN_MOVES}手まで指しました。\n残った目標は「${result === "limit" ? tell(pos, nextGoal(pos)).name : ""}」です。`],
-        lose: ["ここで終わりです", "玉が詰まされました。"],
+        dragon: ["成功！飛車が入りました"],
+        gain: ["成功！駒を得しました"],
+        file3: ["成功！3筋から攻めました"],
+        mate: ["勝ちました！", "相手の玉は、どこへ逃げても取られます。これを「詰み」といいます。"],
+        limit: ["まだ成功していません", `${BOGIN_MOVES}手まで指したので、ここで区切ります。\n残った目標は「${result === "limit" ? tell(positionFrom(moves), nextGoal(positionFrom(moves))).name : ""}」です。`],
+        lose: ["ここで終わりです", "あなたの玉は、どこへ逃げても取られます。これを「詰み」といいます。"],
         draw: ["ここで終わりです", "同じ形が4回出ました。"],
       }[result];
       const up = real && after.stage > before.stage;
-      const news = !real ? "" : stage === CHECK ? (after.checked ? "確認も成功です！" : "段階4から、もう一度練習しましょう。")
+      const news = !real ? "やり直しなので、段階は変わりません。" : stage === CHECK ? (after.checked ? "確認も成功です！" : "段階4から、もう一度練習しましょう。")
         : settled ? "途中で止めたので、今回は数えません。"
         : after.passed ? `合格です！${RECHECK_DAYS}日後に、もう一度確かめます。`
         : up ? `段階${after.stage}に進みました。${now === "wait" ? "続きは明日です。" : ""}`
         : !won && stage === GOAL_ONLY + 1 ? "続けた回数は0に戻ります。"
-        : won && stage === GOAL_ONLY ? `3種類の守り方のうち、${after.done.length}種類で決まりました。`
-        : won && stage === GOAL_ONLY + 1 ? `続けて${after.done.length}回、決まりました。あと${3 - after.done.length}回です。` : "";
-      view();
-      withWords(t, moves, title + text, () => {
-        view();
-        t.say(title, label);
-        t.talk([text, news].filter(Boolean).join("\n"));
-        const next = up || (stage === CHECK && now === "learn") ? (now === "wait" ? btn("ホームへ", home, "main") : btn(up ? "次の段階へ" : `段階${after.stage}を始める`, () => start(after.stage), "main"))
-          : btn("もう1回", () => start(Math.min(stage, LAST)), "main");
-        t.buttons(...[!gameEnd(moves) && !ui.state().current && btn("このまま最後まで指す", () => ui.continueGame(moves)), next].filter(Boolean));
-      });
+        : won && stage === GOAL_ONLY ? `3種類の守り方のうち、${after.done.length}種類で成功しました。`
+        : won && stage === GOAL_ONLY + 1 ? `続けて${after.done.length}回、成功しました。あと${3 - after.done.length}回です。` : "もう1回、同じ段階をやりましょう。";
+      const next = up || (stage === CHECK && now === "learn") ? (now === "wait" ? btn("ホームへ", home, "main") : btn(up ? "次の段階へ" : `段階${after.stage}を始める`, () => start(after.stage), "main"))
+        : btn("もう1回", () => start(Math.min(stage, LAST), true), "main");
+      const steps = [...review(moves, result), { moves, marks: {}, text: [text, news].filter(Boolean).join("\n") }];
+      withWords(t, moves, title + steps.map((s) => s.text).join(""), () => ui.playSteps(t, moves, { title, steps }, null,
+        [!gameEnd(moves) && !ui.state().current && btn("このまま最後まで指す", () => ui.continueGame(moves)), next].filter(Boolean)));
     }
-    turn();
+
+    // 段階の始めに、棒銀とは何か（初めてのとき）と、この段階ですることを話す
+    function opening() {
+      if (again || !OPENING[stage]) return turn();
+      ui.playSteps(t, moves, { title: STAGES[stage - 1], steps: [{ moves, marks: {}, text: OPENING[stage] }] }, null, [btn("始める", turn, "main")]);
+    }
+    if (course().words.includes("bogin")) return opening();
+    showIntro(t, home, btn("わかった", () => { if (setCourse({ ...course(), words: [...course().words, "bogin"] })) opening(); }, "main"));
   }
   return { card, menu, start };
 }

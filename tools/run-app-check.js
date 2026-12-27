@@ -463,15 +463,29 @@ check("起動: 何度更新しても始まる", async ({ browser, url }) => {
 });
 
 // ---- 棒銀練習 ----
-const course = (over) => ({ bogin: { stage: 1, done: [], day: null, passed: null, checked: false, words: ["square", "file2", "file3", "file8", "promote"], ...over } });
+const course = (over) => ({ bogin: { stage: 1, done: [], day: null, passed: null, checked: false, words: ["bogin", "square", "file2", "file3", "file8", "promote"], ...over } });
 async function bogin(context, url, over) {
   const page = await open(context, url);
   await seed(page, course(over));
   await button(page, "棒銀を練習する");
   await screen(page, "bogin");
+  if (over.stage < 6) await button(page, "始める");
   return page;
 }
-const myTurn = (page, n) => page.waitForFunction((k) => document.querySelector(".side")?.textContent === `${k}手目`
+// 説明があれば、読み終えるまで進める
+async function skip(page) {
+  for (;;) {
+    const name = await page.waitForFunction(() => {
+      const names = [...document.querySelectorAll("button")].map((b) => b.textContent);
+      return ["次へ", "始める", "わかった", "指してみる"].find((n) => names.includes(n)) ?? (names.includes("選び直す") && "指せる");
+    }, { timeout: 30000 }).then((v) => v.jsonValue());
+    if (name === "指せる") return;
+    await fits(page);
+    await button(page, name);
+  }
+}
+const myTurn = async (page, n) => { await skip(page); await turnIs(page, n); };
+const turnIs = (page, n) => page.waitForFunction((k) => document.querySelector(".side")?.textContent === `${k}手目`
   && [...document.querySelectorAll("button")].some((b) => b.textContent === "選び直す"), { timeout: 30000 }, n)
   .catch(async () => { throw new Error(`${n}手目にならない: ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 200)}`); });
 // 案内の印のとおりに、終わるまで指す
@@ -479,11 +493,11 @@ async function follow(page, limit = 18) {
   for (let i = 0; i < limit; i++) {
     const state = await page.waitForFunction(() => {
       const has = (t) => [...document.querySelectorAll("button")].some((b) => b.textContent === t);
-      return has("わかった") ? "word" : has("選び直す") ? "move" : has("もう1回") || has("次の段階へ") ? "end" : null;
+      return ["次へ", "始める", "わかった", "指してみる"].find(has) ?? ( has("選び直す") ? "move" : has("もう1回") || has("次の段階へ") ? "end" : null);
     }, { timeout: 30000 }).then((v) => v.jsonValue());
     await fits(page);
     if (state === "end") return;
-    if (state === "word") { await button(page, "わかった"); i--; continue; }
+    if (state !== "move") { await button(page, state); i--; continue; }
     const [from] = await list(page, ".cell.asked"), [to] = await list(page, ".cell.hit");
     if (from) await tap(page, sq(from));
     else await tap(page, '[data-hand="black-pawn"]');
@@ -491,7 +505,7 @@ async function follow(page, limit = 18) {
     if (await page.$(".promote")) await button(page, await page.evaluate(() => /成り|成って/.test(document.querySelector(".talk").textContent)) ? "成る" : "成らない");
     const n = await page.$eval(".side", (e) => e.textContent);
     await button(page, "指す");
-    await page.waitForFunction((k) => document.querySelector(".side").textContent !== k || document.body.innerText.includes("決まりました"), { timeout: 30000 }, n);
+    await page.waitForFunction((k) => document.querySelector(".side").textContent !== k || document.body.innerText.includes("成功！"), { timeout: 30000 }, n);
   }
   throw new Error(`終わらない。画面: ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 300)}`);
 }
@@ -509,16 +523,17 @@ check("棒銀: 段階1を案内どおりに指すと、段階2へ進む", async 
   const top = await page.evaluate(() => document.body.innerText.indexOf("棒銀練習") < document.body.innerText.indexOf("あなたのレベル"));
   assert.ok(top, "いちばん上にない");
   await button(page, "棒銀を練習する");
-  await see(page, "マスの呼び方", 20000);
+  await see(page, "棒銀ってなに？");
   await fits(page);
   await follow(page);
-  await see(page, "棒銀が決まりました！");
+  await see(page, "成功！");
   await see(page, "段階2に進みました");
   const { bogin: b, games, current } = await saved(page);
   assert.equal(b.stage, 2);
-  for (const w of ["square", "promote"]) assert.ok(b.words.includes(w), w);
+  for (const w of ["bogin", "square", "promote"]) assert.ok(b.words.includes(w), w);
   assert.deepEqual([games, current], [[], null]);
   await button(page, "次の段階へ");
+  await see(page, "今度の相手は、金で");
   await myTurn(page, 1);
   await see(page, "2七の歩を2六に動かします");
 });
@@ -636,7 +651,7 @@ check("棒銀: 言葉の意味と、終えた段階のやり直し", async ({ co
   await button(page, "もどる");
   await button(page, "やり直す");
   await follow(page);
-  await see(page, "棒銀が決まりました！");
+  await see(page, "成功！");
   assert.equal((await saved(page)).bogin.stage, 3);
 });
 check("対局: 合格までは次の目標が出て、選んだ駒は消えない", async ({ context, url }) => {
@@ -689,7 +704,7 @@ check("棒銀: 中断中の対局があれば、続きのボタンを出さな�
   await seed(page, { ...course({ stage: 1 }), current: { id: "g", startedAt: "", moves: ["7g7f", "3c3d"], assist: false, level: 2, result: null, by: null, evals: [], drops: null } });
   await button(page, "棒銀を練習する");
   await follow(page);
-  await see(page, "棒銀が決まりました！");
+  await see(page, "成功！");
   assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /このまま最後まで/);
   assert.equal((await saved(page)).current.moves.length, 2);
 });
