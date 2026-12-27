@@ -7,6 +7,7 @@ import { createBogin } from "./bogin-view.mjs";
 import { status } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
+import { createHistory } from "./history-view.mjs";
 import { ensureIsolated } from "./isolate.mjs";
 import { CONCEPTS, makeQuiz, makeReach } from "./coach.mjs";
 import { diagnose } from "./diagnose.mjs";
@@ -251,7 +252,6 @@ function drawHome() {
   const { state } = store;
   const pending = state.games.find((g) => g.drops === null);
   const count = todaysDrills(state.drills, today()).length;
-  const past = state.games.findLast((g) => g.drops);
   const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => importFile(file) });
   const learned = status(state.bogin, today()) === "passed";
   show("home",
@@ -262,8 +262,8 @@ function drawHome() {
     learned ? bogin.card() : null,
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
     count > 0 ? btn(`今日のドリル（${count}問）`, () => drills(), "main") : null,
-    past ? btn("前の対局で悪かった手を見る", () => result(past)) : null,
-    h("details", { open: !past }, h("summary", {}, "使い方"), h("ol", {},
+    history.any() ? btn("過去の対局", history.open) : null,
+    h("details", { open: !history.any() }, h("summary", {}, "使い方"), h("ol", {},
       h("li", {}, "対局する。負けてもかまいません。"),
       h("li", {}, "終わると、悪かった手を盤で1手ずつ説明します。勝つとレベルが上がり、相手も強くなります。"),
       h("li", {}, "悪かった手の直前から、ドリルで指し直します。日をあけてまた出ます。")),
@@ -462,7 +462,8 @@ async function keepAwake(work) {
   try { return await work(); } finally { lock?.release().catch(() => {}); }
 }
 
-function analysis(g) {
+// back があれば、過去の対局の一覧から開いた
+function analysis(g, back) {
   const progress = h("p", { role: "status" }, "解析の準備中");
   const id = show("result", h("h1", {}, RESULTS[g.result]), progress, h("p", {}, "途中で閉じても、続きから再開できます。"), btn("ホームへ", home));
   let added = [];
@@ -479,17 +480,17 @@ function analysis(g) {
 
   // 前の解析が止まりきる前に始めると、同じ局面を二重に数えてしまう
   lastAnalysis = lastAnalysis.then(() => (id === visit && !g.drops ? run() : null)).then(
-    () => { share.run(); if (id === visit) result(g, added.length); },
+    () => { share.run(); if (id === visit) result(g, added.length, back); },
     (e) => {
       if (e instanceof Left || id !== visit) return;
       progress.textContent = "エンジンが止まりました";
-      progress.after(btn("もう一度", () => analysis(g), "main"));
+      progress.after(btn("もう一度", () => analysis(g, back), "main"));
     });
 }
 
-function result(g, addedCount = 0) {
+function result(g, addedCount = 0, back) {
   const picked = pickForReview(g.drops);
-  const teach = (i) => lesson(picked.map((drop) => ({ g, drop })), i, () => result(g));
+  const teach = (i) => lesson(picked.map((drop) => ({ g, drop })), i, () => result(g, 0, back));
   // この対局が最後なら、その前と比べてレベルの上がり下がりを知らせる
   const { games } = store.state;
   const now = level().level, before = games.at(-1) === g ? judgeLevel(games.slice(0, -1)).level : now;
@@ -510,6 +511,7 @@ function result(g, addedCount = 0) {
     levelCard(),
     addedCount > 0 ? h("p", {}, `ドリルに${addedCount}問加えました。`) : null,
     ready > 0 ? btn(`今日のドリル（${ready}問）`, () => drills()) : null,
+    back ? btn("過去の対局へ", back) : null,
     btn("ホームへ", home));
 }
 
@@ -667,6 +669,8 @@ const bogin = createBogin({ h, btn, show, table, playSteps, poseQuiz, showAnswer
 
 const share = createShare({ h, btn, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
 
+const history = createHistory({ h, btn, show, home, table, playSteps, state: () => store.state, result, analysis });
+
 // ---- 起動 ----
 
 function start() {
@@ -684,8 +688,12 @@ function start() {
 const giveUp = () => app.replaceChildren(h("h1", {}, "この端末では動かせません"),
   h("p", {}, "エンジンに必要な機能が使えません。"), h("a", { href: "check.html" }, "くわしく調べる"));
 
+// ホーム画面から開くと、iOS 26 では時計の帯がページに重なる。帯の高さ（env）は0と返る不具合の報告があるので、決めた高さを空ける
+const TOP = navigator.standalone || matchMedia("(display-mode: standalone)").matches ? 32 : 0;
+document.body.style.paddingTop = `${TOP}px`;
+
 // 画面は375×553に収まるように作ってあるので、iPad では収まる範囲で全体を大きくする
-const fit = () => { app.style.zoom = innerWidth >= 700 ? Math.max(1, Math.min(innerWidth / 375, innerHeight / 553)) : 1; };
+const fit = () => { app.style.zoom = innerWidth >= 700 ? Math.max(1, Math.min(innerWidth / 375, (innerHeight - TOP) / 553)) : 1; };
 addEventListener("resize", fit);
 fit();
 

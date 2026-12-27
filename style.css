@@ -40,9 +40,10 @@ button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-
 .promote button { flex: 1; border: 0; border-radius: 10px; background: #1a73e8; color: #fff; font-size: 18px; font-weight: 700; }
 
 h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 17px; margin: 0; }
 .notice { margin: 0; padding: 8px 12px; background: #fff1c9; border-bottom: 1px solid #d9b54a; font-size: 14px; }
 .warn { color: #8a4b00; }
-[data-screen="home"], [data-screen="result"], [data-screen="stale"], [data-screen="blocked"] { font-size: 15px; line-height: 1.6; }
+[data-screen="home"], [data-screen="history"], [data-screen="result"], [data-screen="stale"], [data-screen="blocked"] { font-size: 15px; line-height: 1.6; }
 #app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"], [data-screen="quiz"], [data-screen="bogin"]) { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 #app:not([data-screen="game"], [data-screen="drill"], [data-screen="teach"], [data-screen="quiz"], [data-screen="bogin"]) p, ul { margin: 0; }
 ul { padding-left: 1.2em; }

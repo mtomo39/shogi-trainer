@@ -31,3 +31,4 @@ export const GOAL_MOVES = 15; // ふつうの対局で、次の目標を出す�
 export const RECHECK_DAYS = 7; // 合格から確認までの日数
 export const SYNC_URL = "https://shogi-records.pages.dev/sync"; // 記録の受付（server/）
 export const SYNC_ITEMS = 50; // 一度に送る件の上限。受付（server/worker.mjs）と同じ値
+export const LIST_MAX = 10; // 過去の対局の一覧で、一度に出す数

@@ -38,9 +38,12 @@ const list = (page, selector) => page.$$eval(selector, (es) => es.map((e) => e.d
 
 const button = async (page, text, timeout = 5000) => {
   const handle = await page.waitForFunction((t) => [...document.querySelectorAll("button")].find((b) => !b.disabled && b.textContent.trim() === t), { timeout }, text)
-    .catch(() => { throw new Error(`ボタンがない: ${text}`); });
+    .catch(async () => { throw new Error(`ボタンがない: ${text}。画面: ${(await page.evaluate(() => document.querySelector("#app").innerText + [...document.querySelectorAll(".sel, .to, .asked, .hit")].map((e) => e.className + e.ariaLabel))).replace(/\s+/g, " ")}`); });
   await handle.evaluate((b) => b.click());
 };
+// 一覧の行を、含まれる文字で選ぶ
+const row = (page, text) => page.waitForFunction((t) => [...document.querySelectorAll(".list button")].find((b) => b.textContent.includes(t)), { timeout: 5000 }, text)
+  .then((el) => el.evaluate((b) => b.click()), () => { throw new Error(`一覧にない: ${text}`); });
 const see = (page, text, timeout = 5000) => page.waitForFunction((t) => document.body.innerText.includes(t), { timeout }, text)
   .catch(async () => { throw new Error(`「${text}」が出ない。画面: ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 200)}`); });
 const screen = (page, name) => page.waitForSelector(`#app[data-screen="${name}"]`, { timeout: 5000 });
@@ -139,7 +142,8 @@ const BAD_GAME = { id: "g", startedAt: "", moves: ["7g7f", "3c3d", "8h4d", "2b4d
 check("振り返り: 前の版の対局でも、盤で1手ずつ説明する", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { games: [BAD_GAME] });
-  await button(page, "前の対局で悪かった手を見る");
+  await button(page, "過去の対局");
+  await row(page, "負け");
   await button(page, "説明を見る");
   await see(page, "これが、3手目の、あなたの手です。", 10000);
   await fits(page);
@@ -491,7 +495,7 @@ const turnIs = (page, n) => page.waitForFunction((k) => document.querySelector("
   .catch(async () => { throw new Error(`${n}手目にならない: ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 200)}`); });
 // 案内の印のとおりに、終わるまで指す
 async function follow(page, limit = 18) {
-  for (let i = 0; i < limit; i++) {
+  for (let i = 0; i <= limit; i++) { // 最後の1回は、区切りの画面を見るため
     const state = await page.waitForFunction(() => {
       const has = (t) => [...document.querySelectorAll("button")].some((b) => b.textContent === t);
       return ["次へ", "始める", "わかった", "指してみる"].find(has) ?? ( has("選び直す") ? "move" : has("もう1回") || has("次の段階へ") ? "end" : null);
@@ -501,7 +505,10 @@ async function follow(page, limit = 18) {
     if (state !== "move") { await button(page, state); i--; continue; }
     const [from] = await list(page, ".cell.asked"), [to] = await list(page, ".cell.hit");
     if (from) await tap(page, sq(from));
-    else await tap(page, '[data-hand="black-pawn"]');
+    else {
+      const name = await page.$eval(".talk", (e) => e.textContent.match(/持ち駒の(.)/)[1]);
+      await tap(page, await page.$$eval('[data-hand^="black-"]', (es, n) => `[data-hand="${es.find((e) => e.textContent.startsWith(n)).dataset.hand}"]`, name));
+    }
     await tap(page, sq(to));
     if (await page.$(".promote")) await button(page, await page.evaluate(() => /成り|成って/.test(document.querySelector(".talk").textContent)) ? "成る" : "成らない");
     const n = await page.$eval(".side", (e) => e.textContent);
@@ -545,6 +552,11 @@ for (const stage of [2, 3]) {
   check(`棒銀: 段階${stage}も、案内どおりに指すと進む`, async ({ context, url }) => {
     const page = await bogin(context, url, { stage });
     await follow(page);
+    // 相手の手しだいで、18手までに決まらない回がある。そのときは練習する人と同じように、もう1回やる
+    for (let i = 0; i < 2 && await page.evaluate(() => document.body.innerText.includes("まだ成功していません")); i++) {
+      await button(page, "もう1回");
+      await follow(page);
+    }
     await see(page, `段階${stage + 1}に進みました`);
     await fits(page);
   });
@@ -853,6 +865,67 @@ check("共有: 読み込みは足りない件だけを足す", async ({ context,
   await see(page, "全部送りました");
 });
 
+// ---- 過去の対局 ----
+const RUN = { id: "p", startedAt: "2026-12-28T03:00:00.000Z", stage: 3, foe: "solid", retry: false, moves: ["7g7f", "3c3d", "2g2f"], stops: [{ ply: 2, move: "8h3c+" }], result: null };
+check("一覧: 対局を選ぶと振り返りが出て、一覧へ戻れる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [{ ...GAME("1", "01"), result: "win" }, { ...BAD_GAME, id: "2", startedAt: "2026-12-02T03:00:00.000Z" }] });
+  await button(page, "過去の対局");
+  assert.deepEqual(await page.$$eval(".list b", (es) => es.map((e) => e.textContent)), ["12月2日　負け", "12月1日　勝ち　レベル2"]);
+  await row(page, "負け");
+  await see(page, "この対局で悪かった手です");
+  await button(page, "説明を見る");
+  await see(page, "これが、3手目の、あなたの手です。", 10000);
+  await toEnd(page);
+  await button(page, "もどる");
+  await button(page, "過去の対局へ");
+  await see(page, "12月1日");
+  await row(page, "勝ち");
+  await see(page, "大きく悪い手はありませんでした");
+});
+check("一覧: 解析がまだの対局は、解析してから振り返りになり、一覧へ戻れる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [{ ...GAME("1"), drops: null, evals: [] }] });
+  await button(page, "過去の対局");
+  await row(page, "解析がまだです");
+  await button(page, "過去の対局へ", 20000);
+  await see(page, "悪かった手");
+});
+check("一覧: 練習を選ぶと、止められた手が赤で出る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { practices: [RUN] });
+  await button(page, "過去の対局");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/list.png` });
+  await row(page, "途中でやめた");
+  await fits(page);
+  await button(page, "次へ"); await button(page, "次へ");
+  await see(page, "この手は止められました");
+  assert.deepEqual(await list(page, ".missed"), ["3c"]);
+  await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stop.png` });
+  await button(page, "次へ");
+  await see(page, "指し直して、あなたは");
+  await button(page, "一覧へ");
+  await screen(page, "history");
+});
+check("一覧: 11件目は「もっと見る」で出る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: Array.from({ length: 11 }, (_, i) => GAME(String(i), String(i + 1).padStart(2, "0"))) });
+  await button(page, "過去の対局");
+  assert.equal(await page.$$eval(".list button", (es) => es.length), 10);
+  await button(page, "もっと見る");
+  assert.equal(await page.$$eval(".list button", (es) => es.length), 11);
+  await see(page, "12月1日");
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /もっと見る/);
+  await row(page, "12月1日");
+  await button(page, "過去の対局へ");
+  assert.equal(await page.$$eval(".list button", (es) => es.length), 11, "戻ると件数が減る");
+});
+check("一覧: 記録がなければボタンを出さない", async ({ context, url }) => {
+  const page = await open(context, url);
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /過去の対局/);
+});
+
 // ---- iPad ----
 const boardWidth = (page) => page.$eval(".board", (e) => e.getBoundingClientRect().width);
 for (const [name, width, height, least] of [["縦", 768, 954, 600], ["横", 1024, 698, 430]]) {
@@ -883,6 +956,22 @@ check("iPhone: 大きさは変わらない", async ({ context, url }) => {
   const page = await startGame(context, url);
   assert.equal(await boardWidth(page), 364);
 });
+
+for (const [name, width, height] of [["iPhone SE", 375, 647], ["iPad", 768, 1004]]) {
+  check(`ホーム画面: ${name} で、時計の帯の下から始まり、はみ出さない`, async ({ context, url }) => {
+    const page = await context.newPage();
+    await page.setViewport({ width, height });
+    await page.evaluateOnNewDocument(() => { navigator.standalone = true; });
+    await page.goto(url);
+    await ready(page);
+    assert.ok(await page.$eval("h1", (e) => e.getBoundingClientRect().top) >= 28, "ホームが帯にかかる");
+    await button(page, "レベル2の相手と対局する");
+    await screen(page, "game");
+    assert.ok(await page.$eval(".top", (e) => e.getBoundingClientRect().top) >= 28, "盤の画面が帯にかかる");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), "縦にはみ出す");
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/standalone-${width}.png` });
+  });
+}
 
 const freePort = () => new Promise((resolve) => {
   const s = net.createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); });
