@@ -921,6 +921,42 @@ check("一覧: 11件目は「もっと見る」で出る", async ({ context, url
   await button(page, "過去の対局へ");
   assert.equal(await page.$$eval(".list button", (es) => es.length), 11, "戻ると件数が減る");
 });
+// 1手ごとに詰みを見逃した対局。n は見逃した回数
+const MISSES = (id, n) => { const moves = "2h3h 8b7b 3h2h 7b8b".split(" ").slice(0, 2 * n || 1);
+  return { ...GAME(id), moves, drops: [], evals: [...moves, ""].map((_, i) => (i % 2 === 0 && i < 2 * n ? { score: { mate: 1, win: true }, pv: [] } : EV)) }; };
+const text = (page) => page.evaluate(() => document.body.innerText);
+check("先生: 前とくらべた回数が出る", async ({ context, url }) => {
+  const page = await open(context, url);
+  const runs = Array.from({ length: 10 }, (_, i) => ({ ...RUN, id: `r${i}`, stops: i < 5 ? RUN.stops : [] }));
+  await seed(page, { practices: runs, games: [2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
+  await button(page, "どう直すか教わる");
+  await see(page, "「相手の玉を詰ませる形が見えていない」は、前の10局で12回、最近の10局で5回です。へっています。");
+  await see(page, `棒銀練習で止められた手は、前の5回で${5 * RUN.stops.length}手、最近の5回で0手です。`);
+  assert.doesNotMatch(await text(page), /強くなった/);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/compared.png`, fullPage: true });
+});
+check("先生: くり返す失敗が、何局で出たか分かる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [0, 0, 0, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
+  await button(page, "どう直すか教わる");
+  await see(page, "は、最近の6局のうち3局で出ています。");
+});
+check("先生: 局数が足りなければ、あと何局かを出す", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [1, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
+  await button(page, "どう直すか教わる");
+  await see(page, "あと2局で、癖を調べられます。");
+  assert.doesNotMatch(await text(page), /棒銀練習で止められた手/);
+});
+check("先生: 最近の弱点がなくても、前とくらべられる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].map((n, i) => MISSES(String(i), n)) });
+  await button(page, "前とくらべる");
+  await see(page, "弱点は見つかりませんでした");
+  await see(page, "前の6局で6回、最近の10局で0回です。へっています。");
+  await button(page, "ホームへ");
+  await screen(page, "home");
+});
 check("一覧: 記録がなければボタンを出さない", async ({ context, url }) => {
   const page = await open(context, url);
   assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /過去の対局/);

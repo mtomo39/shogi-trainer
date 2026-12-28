@@ -1,4 +1,4 @@
-import { ASK_LEVEL_MAX, CANDIDATES, CAUSES_MAX, GOAL_MOVES, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT } from "./config.mjs";
+import { ASK_LEVEL_MAX, CANDIDATES, CAUSES_MAX, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT } from "./config.mjs";
 import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
@@ -7,6 +7,7 @@ import { createBogin } from "./bogin-view.mjs";
 import { status } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
+import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
 import { ensureIsolated } from "./isolate.mjs";
 import { CONCEPTS, makeQuiz, makeReach } from "./coach.mjs";
@@ -100,19 +101,35 @@ function levelCard() {
     h("b", {}, `あなたのレベル：${now.level} / ${LEVEL_MAX}${now.games < LEVEL_GAMES ? "（仮）" : ""}`), bar,
     h("p", {}, goal),
     weak ? h("p", {}, "いちばんの弱点：", h("strong", {}, CONCEPTS[weak.id].name)) : null,
-    weak ? btn("どう直すか教わる", coach, "main") : null,
+    weak ? btn("どう直すか教わる", coach, "main") : store.state.games.some((g) => g.drops) ? btn("前とくらべる", coach) : null,
     now.games < LEVEL_GAMES ? h("small", {}, `あと${LEVEL_GAMES - now.games}局指すと、仮の判定が終わります。`) : null);
 }
 
 // ---- 弱点と直し方 ----
 
 // 玉の囲いは棒銀に合格してから教えるので、それまでは数えない
-const weaknesses = () => diagnose(store.state.games, { castle: store.state.bogin.passed !== null });
+const counted = () => ({ castle: store.state.bogin.passed !== null });
+const weaknesses = () => diagnose(store.state.games, counted());
 
 const evidence = ({ id, fails, seen }) => (CONCEPTS[id].scene ? `${CONCEPTS[id].scene}が${seen}回あり、そのうち${fails.length}回で失敗しています。` : `${fails.length}回ありました。`);
 
+// 相手の強さや対局の長さでも回数は変わるので、強くなったとは言わず、回数だけを伝える
+function compared() {
+  const { need, recent, before, list, better } = habits(store.state.games, counted()), stops = stopTrend(store.state.practices);
+  const said = need ? [`あと${need}局で、癖を調べられます。`] : [
+    ...better.map((x) => `「${CONCEPTS[x.id].name}」は、前の${before}局で${x.before}回、最近の${recent}局で${x.count}回です。へっています。`),
+    ...list.map((x) => `「${CONCEPTS[x.id].name}」は、最近の${recent}局のうち${x.games}局で出ています。`)];
+  if (said.length === 0) said.push("くり返し出ている失敗は、見つかりませんでした。");
+  if (stops) said.push(`棒銀練習で止められた手は、前の${HABIT_RUNS}回で${stops.before}手、最近の${HABIT_RUNS}回で${stops.count}手です。`);
+  return h("div", { className: "card" }, h("b", {}, "前とくらべて"), ...said.map((s) => h("p", {}, s)));
+}
+
 function coach() {
   const [main, ...others] = weaknesses();
+  if (!main) {
+    show("coach", h("h1", {}, "あなたの弱点と直し方"), h("p", {}, "最近の対局では、弱点は見つかりませんでした。"), compared(), btn("ホームへ", home));
+    return;
+  }
   const [root] = tally(store.state.causes ?? []).filter((c) => c.n > 1);
   const { name, why, steps } = CONCEPTS[main.id];
   // 居玉のように、1手の失敗ではないものには、見せる手がない
@@ -131,6 +148,7 @@ function coach() {
     shown.length > 0 ? btn(`自分の失敗を盤で見る（${shown.length}回）`, () => lesson(shown, 0, coach)) : null,
     others.length > 0 ? h("p", {}, "ほかに見つかったこと") : null,
     others.length > 0 ? h("ul", {}, ...others.map((o) => h("li", {}, `${CONCEPTS[o.id].name}（${o.fails.length}回）`))) : null,
+    compared(),
     h("small", {}, "盤とエンジンの点数から決めた推定です。直してから3局指すと、次の弱点に変わります。"),
     btn("ホームへ", home));
 }
