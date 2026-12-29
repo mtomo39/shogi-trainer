@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 // 変えてよい場所。ここにないものは、全部守る所
 const FREE = [/^js\/[\w-]+\.mjs$/, /^style\.css$/, /^tests\/[\w-]+\.test\.mjs$/, /^tools\/run-app-check\.js$/, /^tools\/[\w-]+\.mjs$/, /^(README|GLOSSARY)\.md$/, /^docs\/[\w/-]+\.md$/];
-const KEPT = [/^js\/(store|sync|share|isolate|engine)\.mjs$/, /^tests\/(store|sync|server|gate)\.test\.mjs$/];
+const KEPT = [/^js\/(store|sync|share|boot|isolate|engine)\.mjs$/, /^tests\/(store|sync|server|gate)\.test\.mjs$/];
 // 端末の保存場所、通信、別のページへの移動、文字をプログラムとして動かす命令
 const RISKY = new RegExp(["localStorage", "sessionStorage", "indexedDB", "\\bcaches\\b", "\\.cookie", "\\bfetch\\s*\\(", "XMLHttpRequest", "sendBeacon", "WebSocket", "WebTransport", "EventSource", "RTCPeerConnection",
   "\\beval\\b", "\\bFunction\\s*\\(", "\\bimport\\s*\\(", "(inner|outer)HTML", "insertAdjacentHTML", "document\\.write", "srcdoc", "Worker\\s*\\(", "serviceWorker", "window\\.open",
@@ -62,7 +62,7 @@ async function main([base, head]) {
   for (let i = 0; i + 1 < raw.length; i += 2) changed.push({ path: raw[i + 1], mode: raw[i].split(" ")[1] });
   const show = (dir, p) => { try { return git(dir, "show", `HEAD:${p}`); } catch { return ""; } }; // ないファイルは空とみなす
   const files = changed.map(({ path: p }) => ({ path: p, before: show(base, p), after: show(head, p) }));
-  const pr = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).pull_request : null;
+  const pr = process.env.PR_JSON ? JSON.parse(fs.readFileSync(process.env.PR_JSON, "utf8")) : null;
   const text = [pr?.title, pr?.body, git(head, "log", "--format=%B", `${from}..HEAD`)].filter(Boolean).join("\n");
   const mails = git(head, "log", "--format=%ae%n%ce", `${from}..HEAD`).split("\n").filter(Boolean);
   // 版の一覧を読むには、申し込みのプログラムを動かすことになる。守る所と命令に問題がないとわかってから読む
