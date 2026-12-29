@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>将棋トレーナー</title>
+<!-- 自分のページと記録の受付のほかとは通信させない。sha256 は、下の window.coi の行のもの -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-M6BDx4c+IlHObAf5s9Broz+F5ucFtPlfTnpVSUMrKNI='; worker-src 'self'; connect-src 'self' https://shogi-records.pages.dev; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <!-- GitHub Pages はヘッダーを付けられないため、Service Worker で COOP/COEP を付ける。
      Safari では credentialless が使えない可能性があるので require-corp に固定する。 -->
 <script>window.coi = { coepCredentialless: function () { return false; } };</script>

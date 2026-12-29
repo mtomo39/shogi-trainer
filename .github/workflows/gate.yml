@@ -1,0 +1,135 @@
+# 関所。自動の改良の申し込みを調べ、全部通ったものだけを公開する。
+# pull_request_target なので、いつも main にあるこのファイルが使われる。申し込みの側からは変えられない
+name: 関所
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions: {}
+concurrency:
+  group: gate
+env:
+  CHROME: /usr/bin/google-chrome
+  KEPT: "^(共有|データ|起動):" # 守る確認。main にあるものを使う
+
+jobs:
+  # 申し込みのプログラムを動かすので、書き込む権限を渡さない
+  check:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'claude/') && github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, path: base, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ github.event.pull_request.head.sha }}", path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - id: base
+        run: echo "sha=$(git -C base rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: 申し込みの中身
+        run: node base/.github/gate/check.mjs base head
+      - name: 記録が残るか
+        run: node base/.github/gate/records.mjs base head
+      - name: 自動テスト
+        run: |
+          count() { (cd "$1" && node --test --test-reporter=tap) > "$1.tap" || { tail -60 "$1.tap"; return 1; }; sed -n 's/^# pass //p' "$1.tap"; }
+          before=$(count base); after=$(count head)
+          echo "前 $before 件、後 $after 件"
+          [ "$after" -ge "$before" ]
+      - name: 画面の確認の用意
+        run: |
+          npm ci --ignore-scripts --prefix base/tools
+          cp -r base/tools/node_modules head/tools/
+          before=$(LIST=1 node base/tools/run-app-check.js | sort -u | wc -l); after=$(LIST=1 node head/tools/run-app-check.js | sort -u | wc -l)
+          echo "前 $before 件、後 $after 件"
+          [ "$after" -ge "$before" ]
+      - name: 守る確認
+        run: ONLY="$KEPT" ROOT="$PWD/head" node base/tools/run-app-check.js
+      - name: 画面の確認
+        run: node head/tools/run-app-check.js
+
+  # リポジトリの変数 AUTO_PUBLISH が on のときだけ公開する。止めるときは、この変数を消す
+  publish:
+    needs: check
+    if: vars.AUTO_PUBLISH == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      pages: write
+    outputs:
+      sha: ${{ steps.merge.outputs.sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - id: merge
+        name: 調べたものと同じ版だけを main に入れる
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ needs.check.outputs.base }}
+        run: |
+          [ "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$BASE" ] || { echo "調べている間に main が変わった"; exit 1; }
+          sha=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: 公開ページを作り直す
+        env:
+          SHA: ${{ steps.merge.outputs.sha }}
+        run: &rebuild |
+          gh api -X POST "repos/$REPO/pages/builds" > /dev/null
+          for _ in $(seq 60); do
+            state=$(gh api "repos/$REPO/pages/builds/latest" --jq '.status + " " + .commit')
+            [ "$state" = "built $SHA" ] && exit 0
+            sleep 5
+          done
+          echo "作り直しが終わらない: $state"; exit 1
+
+  verify:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ needs.publish.outputs.sha }}", persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm ci --ignore-scripts --prefix tools
+      - name: 公開ページの確認。だめなら1回だけやり直す
+        run: |
+          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+          node tools/run-app-check.js "$url" || node tools/run-app-check.js "$url"
+
+  # 公開したあとでだめだとわかったら、その変更だけを取り消して公開し直す
+  revert:
+    needs: [publish, verify]
+    if: always() && needs.publish.outputs.sha != '' && (needs.publish.result != 'success' || needs.verify.result != 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, fetch-depth: 0 }
+      - name: 取り消す
+        env:
+          BAD: ${{ needs.publish.outputs.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git revert --no-edit "$BAD"
+          git push origin main
+          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: 公開ページを作り直す
+        run: *rebuild

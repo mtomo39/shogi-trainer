@@ -1,7 +1,9 @@
 // アプリを Chrome で通しで確かめる。
 //   node run-app-check.js            手元のファイルを確かめる
 //   node run-app-check.js <URL>      公開ページを確かめる
-//   ONLY=文字 node run-app-check.js  名前にその文字を含む確認だけ
+//   ONLY=文字 node run-app-check.js  名前がその文字（正規表現）に合う確認だけ
+//   LIST=1 node run-app-check.js     名前だけを出す
+//   ROOT=フォルダ node run-app-check.js  そのフォルダのアプリを確かめる（公開前の検査で使う）
 const { spawn } = require("child_process");
 const http = require("http");
 const net = require("net");
@@ -16,6 +18,7 @@ async function open(context, url) {
   const page = await context.newPage();
   page.problems = [];
   page.on("pageerror", (e) => page.problems.push(e.message));
+  page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) page.problems.push(m.text()); });
   await page.setViewport({ width: 375, height: 553 });
   await page.goto(url);
   await ready(page);
@@ -23,7 +26,7 @@ async function open(context, url) {
 }
 // 初回は Service Worker のために自動で読み直される
 async function ready(page) {
-  const end = Date.now() + 8000;
+  const end = Date.now() + 20000; // パソコンが混んでいると、止まっていなくても7秒近くかかる
   while (Date.now() < end) {
     if (await page.evaluate(() => crossOriginIsolated && !!document.querySelector("#app")?.dataset.screen).catch(() => false)) return;
     await new Promise((r) => setTimeout(r, 100));
@@ -481,6 +484,20 @@ check("盤: 持ち駒が7種類ずつあっても収まる", async ({ context, u
 });
 
 // 読み直しが Service Worker の準備より早いと、設定が付かないまま止まることがあった
+check("起動: 決めた相手のほかへは通信できない", async ({ context, url }) => {
+  const page = await open(context, url);
+  const blocked = await page.evaluate(async () => {
+    const seen = [];
+    document.addEventListener("securitypolicyviolation", (e) => seen.push(e.effectiveDirective));
+    await fetch("https://example.com/").catch(() => {});
+    new Image().src = "https://example.com/a.png";
+    document.head.append(Object.assign(document.createElement("script"), { src: "https://example.com/a.js" }));
+    await new Promise((r) => setTimeout(r, 300));
+    return seen.map((d) => d.replace("-elem", "")).sort();
+  });
+  assert.deepEqual(blocked, ["connect-src", "img-src", "script-src"]);
+  page.problems.length = 0; // わざと止めさせた分
+});
 check("起動: 初めて開いても必ず始まる", async ({ browser, url }) => {
   await Promise.all([0, 1, 2, 3].map(async () => {
     for (let i = 0; i < 6; i++) {
@@ -1323,19 +1340,21 @@ const freePort = () => new Promise((resolve) => {
 });
 
 (async () => {
+  if (process.env.LIST) return console.log(checks.map((c) => c.name).join("\n"));
   let url = process.argv[2], server, records;
   if (!url) {
     const port = await freePort();
     const recordsPort = await freePort();
     records = await startDesk(recordsPort, `http://localhost:${port}`);
-    server = spawn(process.execPath, [path.join(__dirname, "serve-noheaders.js"), path.join(__dirname, ".."), String(port)],
+    server = spawn(process.execPath, [path.join(__dirname, "serve-noheaders.js"), process.env.ROOT || path.join(__dirname, ".."), String(port)],
       { env: { ...process.env, SYNC_URL: `http://localhost:${recordsPort}/sync` } });
     await new Promise((resolve) => server.stdout.once("data", resolve));
     url = `http://localhost:${port}/`;
   }
-  const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: "new" });
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: "new",
+    args: process.getuid?.() === 0 ? ["--no-sandbox"] : [] }); // クラウドでは管理者として動き、Chrome の囲いが使えない
   let failed = 0;
-  const todo = checks.filter((c) => c.name.includes(process.env.ONLY || "") && (records || !c.name.startsWith("共有")));
+  const todo = checks.filter((c) => new RegExp(process.env.ONLY || "").test(c.name) && (records || !c.name.startsWith("共有")));
   if (!records) console.log("「共有」の確認は、本物の記録に触らないように飛ばす");
   // エンジンを使う確認が多いので、同時に走らせるのは3つまで
   await Promise.all([0, 1, 2].map(async () => {

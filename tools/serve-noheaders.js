@@ -12,8 +12,8 @@ http.createServer((req, res) => {
   const f = path.join(root, p);
   if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end("not found"); }
   res.writeHead(200, { "Content-Type": types[path.extname(f)] || "application/octet-stream" });
-  if (process.env.SYNC_URL && path.basename(f) === "config.mjs") {
-    return res.end(fs.readFileSync(f, "utf8").replace(/(SYNC_URL = ")[^"]*/, (_, head) => head + process.env.SYNC_URL));
+  if (process.env.SYNC_URL && ["config.mjs", "index.html"].includes(path.basename(f))) {
+    return res.end(fs.readFileSync(f, "utf8").replaceAll("https://shogi-records.pages.dev", new URL(process.env.SYNC_URL).origin));
   }
   fs.createReadStream(f).pipe(res);
 }).listen(port, () => console.log("listening", port));

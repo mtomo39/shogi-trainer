@@ -1,3 +1,5 @@
+import { understand } from "../js/understand.mjs";
+import { Store } from "../js/store.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { gameRow, practiceRow, practiceSteps } from "../js/history.mjs";
@@ -48,4 +50,11 @@ test("どの文も4行以内（1行25字）", () => {
   for (const { text } of practiceSteps(run({ stops: [{ ply: 2, move: "8h3c+" }] }))) {
     assert.ok(text.split("\n").reduce((n, l) => n + Math.ceil(l.length / 25), 0) <= 4, text);
   }
+});
+
+test("知らない戦法の回があっても、一覧と判定は止まらない（前の版に戻したとき）", () => {
+  const run = { id: "p", tactic: "later", startedAt: "2026-12-29T00:00:00.000Z", stage: 1, foe: "open", retry: false, moves: ["7g7f"], stops: [], result: null };
+  assert.doesNotMatch(JSON.stringify([practiceRow(run), practiceSteps(run)]), /undefined|null/);
+  const state = new Store({ getItem: () => null, setItem() {} }).state;
+  understand({ ...state, practices: [run], quizzes: [{ id: "q", startedAt: run.startedAt, topic: "later", count: 5, right: 5 }] });
 });

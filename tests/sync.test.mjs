@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { VERSIONS } from "../js/versions.mjs";
 import worker from "../server/worker.mjs";
 import { newCourse } from "../js/course.mjs";
 import { parseImport, Store } from "../js/store.mjs";
@@ -297,4 +298,8 @@ test("見分けと成功の続きの結果も共有し、2台の判定と次に�
   const env = fakeEnv(), a = device(env, { quizzes: [quiz], practices: [follow("f1", 1), follow("f3", 3)] }), b = device(env, { practices: [follow("f2", 2)] });
   await a.sync(); await b.sync(); await a.sync();
   for (const d of [a, b]) for (const id of ["switch", "follow"]) assert.equal(understand(d.state).find((x) => x.id === id).status, "known", id);
+});
+
+test("新しい版になったら、前の版が飛ばした記録を受け取り直す", () => {
+  assert.equal(newLink("x").format, VERSIONS.length);
 });

@@ -1,0 +1,285 @@
+{
+ "version": 1,
+ "rev": 7,
+ "current": {
+  "id": "c",
+  "startedAt": "2026-12-09T03:00:00.000Z",
+  "moves": [
+   "7g7f",
+   "3c3d"
+  ],
+  "assist": false,
+  "level": 2,
+  "result": null,
+  "by": null,
+  "evals": [],
+  "drops": null
+ },
+ "games": [
+  {
+   "id": "g1",
+   "startedAt": "2026-12-01T03:00:00.000Z",
+   "moves": [
+    "7g7f",
+    "3c3d",
+    "8h4d",
+    "2b4d"
+   ],
+   "assist": false,
+   "result": "lose",
+   "by": "resign",
+   "evals": [
+    {
+     "score": {
+      "cp": 0
+     },
+     "pv": []
+    },
+    {
+     "score": {
+      "cp": 30
+     },
+     "pv": []
+    },
+    {
+     "score": {
+      "cp": 0
+     },
+     "pv": []
+    },
+    {
+     "score": {
+      "cp": 800
+     },
+     "pv": []
+    },
+    {
+     "score": {
+      "cp": -800
+     },
+     "pv": []
+    }
+   ],
+   "drops": [
+    {
+     "ply": 2,
+     "move": "8h4d",
+     "drop": 800,
+     "kind": "material",
+     "best": [
+      "2g2f"
+     ],
+     "line": [
+      "2b4d"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "g2",
+   "startedAt": "2026-12-02T03:00:00.000Z",
+   "moves": [
+    "7g7f",
+    "3c3d"
+   ],
+   "assist": true,
+   "level": 3,
+   "result": "win",
+   "by": "resign",
+   "evals": [
+    {
+     "score": {
+      "cp": 0
+     },
+     "pv": []
+    },
+    {
+     "score": {
+      "cp": 0
+     },
+     "pv": []
+    },
+    {
+     "score": {
+      "cp": 0
+     },
+     "pv": []
+    }
+   ],
+   "drops": []
+  }
+ ],
+ "drills": [
+  {
+   "id": "g1-2",
+   "moves": [
+    "7g7f",
+    "3c3d"
+   ],
+   "key": "k1",
+   "kind": "material",
+   "bestScore": {
+    "cp": 30
+   },
+   "stage": 2,
+   "due": "2026-12-08",
+   "graduated": false,
+   "history": [
+    {
+     "date": "2026-12-04",
+     "correct": false
+    },
+    {
+     "date": "2026-12-05",
+     "correct": true
+    }
+   ]
+  }
+ ],
+ "causes": [
+  {
+   "date": "2026-12-03",
+   "id": "facing",
+   "key": "c1"
+  }
+ ],
+ "bogin": {
+  "stage": 6,
+  "done": [],
+  "day": "2026-12-05",
+  "passed": "2026-12-06",
+  "checked": false,
+  "words": [
+   "bogin",
+   "square"
+  ]
+ },
+ "migi": {
+  "stage": 4,
+  "done": [
+   "open"
+  ],
+  "day": null,
+  "passed": null,
+  "checked": false,
+  "words": [
+   "migi"
+  ]
+ },
+ "practices": [
+  {
+   "id": "p1",
+   "startedAt": "2026-12-03T03:00:00.000Z",
+   "stage": 1,
+   "foe": "open",
+   "retry": false,
+   "moves": [
+    "2g2f",
+    "8c8d",
+    "2f2e",
+    "9c9d",
+    "2e2d",
+    "2c2d",
+    "2h2d",
+    "3c3d",
+    "2d2c+",
+    "8d8e"
+   ],
+   "stops": [
+    {
+     "ply": 6,
+     "move": "2h3h"
+    }
+   ],
+   "result": "dragon"
+  },
+  {
+   "id": "p2",
+   "tactic": "migi",
+   "startedAt": "2026-12-04T03:00:00.000Z",
+   "stage": 4,
+   "foe": "gold",
+   "retry": true,
+   "moves": [
+    "7g7f"
+   ],
+   "stops": [],
+   "result": null
+  },
+  {
+   "id": "p3",
+   "tactic": "follow",
+   "startedAt": "2026-12-07T03:00:00.000Z",
+   "stage": 2,
+   "from": 10,
+   "retry": false,
+   "moves": [
+    "2g2f",
+    "8c8d",
+    "2f2e",
+    "9c9d",
+    "2e2d",
+    "2c2d",
+    "2h2d",
+    "3c3d",
+    "2d2c+",
+    "8d8e"
+   ],
+   "stops": [],
+   "result": "limit"
+  }
+ ],
+ "quizzes": [
+  {
+   "id": "q0",
+   "startedAt": "2026-12-05T03:00:00.000Z",
+   "topic": "safe",
+   "count": 5,
+   "right": 0
+  },
+  {
+   "id": "q1",
+   "startedAt": "2026-12-05T03:00:00.000Z",
+   "topic": "take",
+   "count": 5,
+   "right": 1
+  },
+  {
+   "id": "q2",
+   "startedAt": "2026-12-05T03:00:00.000Z",
+   "topic": "trade",
+   "count": 5,
+   "right": 2
+  },
+  {
+   "id": "q3",
+   "startedAt": "2026-12-05T03:00:00.000Z",
+   "topic": "king",
+   "count": 5,
+   "right": 3
+  },
+  {
+   "id": "q4",
+   "startedAt": "2026-12-05T03:00:00.000Z",
+   "topic": "mate",
+   "count": 5,
+   "right": 4
+  },
+  {
+   "id": "q5",
+   "startedAt": "2026-12-05T03:00:00.000Z",
+   "topic": "switch",
+   "count": 5,
+   "right": 5
+  },
+  {
+   "id": "q6",
+   "startedAt": "2026-12-05T03:00:00.000Z",
+   "topic": "castle",
+   "count": 5,
+   "right": 0
+  }
+ ],
+ "firstUsed": "2026-12-01",
+ "lastExport": "2026-12-05"
+}
