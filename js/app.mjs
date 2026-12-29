@@ -341,7 +341,7 @@ function drawHome() {
   const cards = (passed) => { const list = [...lessons, beyond].filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
   const you = youCard(home);
   show("home",
-    h("h1", {}, "将棋トレーナー", h("small", { className: "version" }, versionLine())),
+    h("h1", {}, "将棋トレーナー", h("small", { className: "version" }, versionLine().join("　"))),
     nextCard(),
     you ? h("details", {}, h("summary", {}, "わかった所と、まだの所"), you) : null,
     ...cards(false),
@@ -365,7 +365,7 @@ function drawHome() {
 
 function versions() {
   show("history", h("h1", {}, "改変履歴"),
-    ...VERSIONS.map(({ changes }, i) => h("div", { className: "card" }, h("b", {}, versionLine(i)), h("ul", {}, ...changes.map((c) => h("li", {}, c))))),
+    ...VERSIONS.map(({ changes }, i) => h("div", { className: "card" }, h("b", {}, versionLine(i)[0]), h("p", {}, versionLine(i)[1]), h("ul", {}, ...changes.map((c) => h("li", {}, c))))),
     btn("ホームへ", home));
 }
 

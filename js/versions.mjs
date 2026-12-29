@@ -18,5 +18,5 @@ export const VERSIONS = [
 
 export function versionLine(i = 0) {
   const [, y, m, d, time] = VERSIONS[i].at.match(/^(\d+)-0?(\d+)-0?(\d+) (.+)$/);
-  return `バージョン${VERSIONS.length - i}（${y}年${m}月${d}日 ${time} 更新）`;
+  return [`バージョン${VERSIONS.length - i}`, `${y}年${m}月${d}日 ${time} 更新`];
 }
