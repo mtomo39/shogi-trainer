@@ -41,16 +41,19 @@ jobs:
           done < list
           echo "調べる申し込みはない"
 
-  # 申し込みのプログラムを動かすので、書き込む権限を渡さない
+  # 申し込みのプログラムを動かすので、書き込む権限を渡さない。
+  # 断るたびに失敗のメールが届かないように、落ちても実行全体は失敗にしない。合格したかは passed で見る
   check:
     needs: pick
     if: needs.pick.outputs.number != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    continue-on-error: true
     permissions:
       contents: read
       pull-requests: read
     outputs:
+      passed: ${{ steps.passed.outputs.passed }}
       base: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,6 +90,8 @@ jobs:
         run: ONLY="$KEPT" ROOT="$PWD/head" node base/tools/run-app-check.js
       - name: 画面の確認
         run: node head/tools/run-app-check.js
+      - id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
 
   # 結果を申し込みに付ける。付いた版は、もう調べない
   report:
@@ -99,7 +104,7 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          STATE: ${{ needs.check.result == 'success' && 'success' || 'failure' }}
+          STATE: ${{ needs.check.outputs.passed == 'true' && 'success' || 'failure' }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/${{ needs.pick.outputs.head }}" -f state="$STATE" -f context=関所 \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
@@ -107,7 +112,7 @@ jobs:
   # リポジトリの変数 AUTO_PUBLISH が on のときだけ公開する。止めるときは、この変数を消す
   publish:
     needs: [pick, check]
-    if: vars.AUTO_PUBLISH == 'on'
+    if: vars.AUTO_PUBLISH == 'on' && needs.check.outputs.passed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

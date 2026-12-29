@@ -69,3 +69,12 @@ test("関所: 見本の記録に、全部の種類が入っている", async () 
   assert.ok([games, drills, causes, quizzes].every((l) => l.length > 0) && sample.current);
   assert.deepEqual(new Set(practices.map((p) => p.tactic ?? "bogin")), new Set([...Object.keys(COURSES).slice(0, 2), FOLLOW]));
 });
+
+test("検査で断ったときは実行を失敗にしない。そのかわり、合格の印がなければ公開しない", () => {
+  const yml = fs.readFileSync(new URL("../.github/workflows/gate.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const job = (name) => yml.split(`\n  ${name}:\n`)[1].split(/\n  \w+:\n/)[0];
+  assert.match(job("check"), /\n    continue-on-error: true\n/);
+  assert.match(job("check").trimEnd().split("\n      - ").at(-1), /^id: passed\n/); // 最後の手順なので、前の検査が1つでも落ちると動かない
+  assert.match(job("publish"), /\n    if: .*&& needs\.check\.outputs\.passed == 'true'\n/);
+  assert.match(job("report"), /needs\.check\.outputs\.passed == 'true' && 'success' \|\| 'failure'/);
+});
