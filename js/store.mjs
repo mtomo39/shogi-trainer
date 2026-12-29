@@ -4,10 +4,11 @@ import { addDays } from "./drill.mjs";
 import { positionFrom } from "./rules.mjs";
 import { HOW } from "./teach.mjs";
 import { CAUSES } from "./tutor.mjs";
+import { TOPICS } from "./understand.mjs";
 
 const KEY = "shogi-trainer";
 const newCourses = () => Object.fromEntries(Object.keys(COURSES).map((c) => [c, newCourse()]));
-const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills: [], causes: [], ...newCourses(), practices: [], firstUsed: null, lastExport: null });
+const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills: [], causes: [], ...newCourses(), practices: [], quizzes: [], firstUsed: null, lastExport: null });
 
 // 時刻だけでは、2台で同時に作ったときに重なる
 export const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -36,6 +37,7 @@ export class Store {
       if (state?.version !== 1) throw new Error("版が違います");
       for (const c of Object.keys(COURSES)) state[c] ??= newCourse(); // 前の版の記録にはない
       state.practices ??= [];
+      state.quizzes ??= [];
       state.causes = withKeys(state.causes ?? []);
       this.state = state;
     } catch {
@@ -148,11 +150,15 @@ function checkPractice(p) {
   }
 }
 
+// 基礎練習の1回。right は、1回目の答えで正解した数
+const checkQuiz = (q) => check(typeof q?.id === "string" && !Number.isNaN(Date.parse(q.startedAt)) && TOPICS.some((t) => t.id === q.topic)
+  && Number.isInteger(q.count) && q.count > 0 && Number.isInteger(q.right) && q.right >= 0 && q.right <= q.count, "基礎練習の回");
+
 const isCause = (c) => typeof c?.id === "string" && Object.hasOwn(CAUSES, c.id)
   && (c.type === undefined ? !["far", "move", "block"].includes(c.id) : Object.hasOwn(HOW, c.type));
 const checkCause = (c) => check(isDate(c?.date) && isCause(c) && (c.key === undefined || typeof c.key === "string"), "練習の記録");
 
-const CHECKS = new Map([["game", (g) => checkGame(g, false)], ["drill", checkDrill], ["bogin", checkCourse], ["practice", checkPractice], ["cause", checkCause]]);
+const CHECKS = new Map([["game", (g) => checkGame(g, false)], ["drill", checkDrill], ["bogin", checkCourse], ["practice", checkPractice], ["cause", checkCause], ["quiz", checkQuiz]]);
 export function checkItem(kind, body) {
   check(CHECKS.has(kind), "知らない種類");
   CHECKS.get(kind)(body);
@@ -173,9 +179,12 @@ export function parseImport(text) {
   const practices = s.practices ?? [];
   check(Array.isArray(practices), "戦法の練習の回");
   practices.forEach(checkPractice);
+  const quizzes = s.quizzes ?? [];
+  check(Array.isArray(quizzes), "基礎練習の回");
+  quizzes.forEach(checkQuiz);
   const courses = Object.fromEntries(Object.keys(COURSES).map((c) => [c, s[c] === undefined ? newCourse() : checkCourse(s[c])]));
   const { current, games, drills, firstUsed, lastExport } = s;
-  return { ...emptyState(), current: current ?? null, games, drills, causes: withKeys(causes), ...courses, practices, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
+  return { ...emptyState(), current: current ?? null, games, drills, causes: withKeys(causes), ...courses, practices, quizzes, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
 }
 
 export function needsExport({ firstUsed, lastExport }, today) {

@@ -34,6 +34,7 @@ export function createPractice(ui, tactic) {
     t.buttons(button);
   }
 
+  const begin = () => { const c = course(); start(status(c, today()) === "check" ? CHECK : c.stage); };
   function card() {
     const c = course(), now = status(c, today()), advice = now === "learn" ? tactic.advice?.(ui.state()) : ""; // advice は、先にほかの戦法をすすめる文
     const [title, text] = {
@@ -43,7 +44,7 @@ export function createPractice(ui, tactic) {
       check: [`${name}の確認`, `合格から${RECHECK_DAYS}日たちました。まだ指せるか、確かめましょう。`],
     }[now];
     return h("div", { className: "card" }, h("b", {}, title), h("p", {}, text),
-      now === "wait" ? null : btn(now === "check" ? `${name}を確認する` : `${name}を練習する`, () => start(now === "check" ? CHECK : c.stage), now === "passed" || advice ? "" : "main"),
+      now === "wait" ? null : btn(now === "check" ? `${name}を確認する` : `${name}を練習する`, begin),
       btn("前の段階・言葉の意味", menu));
   }
 
@@ -227,5 +228,5 @@ export function createPractice(ui, tactic) {
     if (course().words.includes(id)) return opening();
     showIntro(t, home, btn("わかった", () => { if (setCourse({ ...course(), words: [...course().words, id] })) opening(); }, "main"));
   }
-  return { card, passed: () => status(course(), today()) === "passed" };
+  return { card, begin, passed: () => status(course(), today()) === "passed" };
 }

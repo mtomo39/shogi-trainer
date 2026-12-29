@@ -1,4 +1,4 @@
-import { ASK_LEVEL_MAX, CANDIDATES, CAUSES_MAX, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT } from "./config.mjs";
+import { ASK_LEVEL_MAX, BACK_FAILS, CANDIDATES, CAUSES_MAX, FAILS_SHOWN, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT, YET_MAX } from "./config.mjs";
 import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
@@ -22,6 +22,7 @@ import { createPractice } from "./tactic-view.mjs";
 import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
+import { changes, nextUp, understand } from "./understand.mjs";
 
 const TACTICS = [BOGIN, MIGI];
 const NO_ASSIST = { attacks: false, threatened: false };
@@ -95,7 +96,6 @@ const level = () => judgeLevel(store.state.games);
 
 function levelCard() {
   const now = level();
-  const [weak] = weaknesses();
   const bar = h("div", { className: "steps" }, ...Array.from({ length: LEVEL_MAX }, (_, i) => h("i", { className: i < now.level ? "on" : "" })));
   bar.setAttribute("aria-hidden", "true");
   const goal = now.cleared ? "いちばん強い相手に勝ちました！"
@@ -103,18 +103,15 @@ function levelCard() {
   return h("div", { className: "card" },
     h("b", {}, `あなたのレベル：${now.level} / ${LEVEL_MAX}${now.games < LEVEL_GAMES ? "（仮）" : ""}`), bar,
     h("p", {}, goal),
-    weak ? h("p", {}, "いちばんの弱点：", h("strong", {}, CONCEPTS[weak.id].name)) : null,
-    weak ? btn("どう直すか教わる", coach, "main") : store.state.games.some((g) => g.drops) ? btn("前とくらべる", coach) : null,
+    store.state.games.some((g) => g.drops) ? btn("前とくらべる", compare) : null,
     now.games < LEVEL_GAMES ? h("small", {}, `あと${LEVEL_GAMES - now.games}局指すと、仮の判定が終わります。`) : null);
 }
 
-// ---- 弱点と直し方 ----
+// ---- 前とくらべる ----
 
 // 玉の囲いは棒銀に合格してから教えるので、それまでは数えない
 const counted = () => ({ castle: store.state.bogin.passed !== null });
 const weaknesses = () => diagnose(store.state.games, counted());
-
-const evidence = ({ id, fails, seen }) => (CONCEPTS[id].scene ? `${CONCEPTS[id].scene}が${seen}回あり、そのうち${fails.length}回で失敗しています。` : `${fails.length}回ありました。`);
 
 // 相手の強さや対局の長さでも回数は変わるので、強くなったとは言わず、回数だけを伝える
 function compared() {
@@ -130,38 +127,87 @@ function compared() {
   return h("div", { className: "card" }, h("b", {}, "前とくらべて"), ...said.map((s) => h("p", {}, s)));
 }
 
-function coach() {
-  const [main, ...others] = weaknesses();
-  if (!main) {
-    show("coach", h("h1", {}, "あなたの弱点と直し方"), h("p", {}, "最近の対局では、弱点は見つかりませんでした。"), compared(), btn("ホームへ", home));
-    return;
-  }
+function compare() {
+  show("coach", h("h1", {}, "前とくらべる"), compared(), btn("ホームへ", home));
+}
+
+// ---- 今のあなた ----
+
+const playButton = () => (store.state.current ? btn("続きから", () => game(), "main") : btn(`レベル${level().level}の相手と対局する`, () => startGame(), "main"));
+
+// 判定の元にした回数。強くなったとは言わず、数えたものだけを伝える
+function evidence({ id, status, scene, ok, count, quizzed, often }) {
+  if (Object.hasOwn(COURSES, id)) return status === "back" ? "合格のあとの確認で、失敗しました。" : "まだ合格していません。";
+  if (often) return `最近の${LEVEL_GAMES}局のうち、${BACK_FAILS}局以上で見落としました。`;
+  if (id === "king") return `問題${count}問のうち、${ok}問できました。`;
+  return quizzed ? `対局の場面と問題を合わせて${count}回のうち、${ok}回できました。` : `${scene}が${count}回あり、${ok}回できました。`;
+}
+
+// 失敗した手を新しいほうから。居玉は1手の失敗ではないので、40手目の盤を見せる
+function failsOf({ id, fails }, back) {
+  const recent = fails.slice(-FAILS_SHOWN);
+  if (id === "castle") return recent.length === 0 ? null : () => {
+    const moves = recent.at(-1).game.moves.slice(0, recent.at(-1).ply);
+    playSteps(table("teach", home), moves, { title: "玉が動いていません", steps: [{ moves, marks: { "5i": "missed" },
+      text: `${moves.length}手目の盤です。赤いマスの玉が、始めの場所のままです。\nまん中の玉は、左右から攻められやすくなります。` }] }, null, [btn("もどる", back, "main")]);
+  };
+  const shown = recent.map(({ game: g, ply }) => ({ g, drop: g.drops.find((d) => d.ply === ply) })).filter((x) => x.drop).reverse();
+  return shown.length === 0 ? null : () => lesson(shown, 0, back);
+}
+
+// わかった所と、まだの所。before があれば、変わったことも知らせる
+function youCard(back, before = null) {
+  const list = understand(store.state), known = list.filter((x) => x.status === "known"), unsure = list.filter((x) => x.status === "unsure");
+  const yet = [...list.filter((x) => x.status === "back"), ...list.filter((x) => x.status === "yet")];
+  if (unsure.length === list.length) return null;
+  const item = (x) => {
+    const see = failsOf(x, back);
+    return h("li", {}, x.name, h("small", {}, `${x.status === "back" ? "前はできていました。" : ""}${evidence(x)}`), see ? btn("どの手？", see) : null);
+  };
+  return h("div", { className: "card you" }, h("b", {}, "今のあなた"),
+    ...(before ? changes(before, list) : []).map((x) => h("p", {}, h("strong", {}, `「${x.name}」が、「${{ known: "わかった", yet: "まだ", back: "戻る" }[x.status]}」に変わりました。`))),
+    known.length > 0 ? h("p", {}, "わかった") : null, known.length > 0 ? h("ul", {}, ...known.map((x) => h("li", {}, x.name))) : null,
+    yet.length > 0 ? h("p", {}, "まだ") : null, yet.length > 0 ? h("ul", {}, ...yet.slice(0, YET_MAX).map(item)) : null,
+    yet.length > YET_MAX ? h("small", {}, `ほかに${yet.length - YET_MAX}つあります。`) : null,
+    unsure.length > 0 ? h("small", {}, `場面が少なくて、まだ判断できないもの：${unsure.length}つ`) : null);
+}
+
+// 次にやることを1つだけ出す
+function nextCard() {
+  const x = nextUp(store.state, today());
+  const card = (name, text, button) => h("div", { className: "card" }, h("b", {}, "次はこれ"), h("p", {}, h("strong", {}, name)), h("p", {}, text), button);
+  if (!x) return card("1局指す", "指した手から、次に練習することを決めます。", playButton());
+  const i = TACTICS.findIndex((tactic) => tactic.id === x.id);
+  if (i >= 0) return card(x.name, x.status === "unsure" ? "1手目から練習します。" : evidence(x), btn("はじめる", lessons[i].begin, "main"));
+  if (x.status !== "unsure") return card(x.name, evidence(x), btn("直し方を見る", () => coach(x.id), "main"));
+  return makeQuiz(x.concepts[0], store.state.games, 1).length > 0
+    ? card(x.name, "対局の場面が少なくて、まだ判断できません。問題で確かめます。", btn("問題で確かめる", () => practice(x.concepts[0], x.id), "main"))
+    : card(x.name, "まだ判断できません。1局指すと、わかってきます。", playButton());
+}
+
+// 1つのことの直し方。topic は understand.mjs の TOPICS の id
+function coach(topic) {
+  const x = understand(store.state).find((t) => t.id === topic), here = () => coach(topic);
+  const times = (id) => x.fails.slice(-FAILS_SHOWN).filter((f) => f.id === id).length;
+  const id = x.concepts.reduce((a, b) => (times(b) > times(a) ? b : a)); // 最近いちばん多い失敗の直し方
   const [root] = tally(store.state.causes ?? []).filter((c) => c.n > 1);
-  const { name, why, steps } = CONCEPTS[main.id];
-  // 居玉のように、1手の失敗ではないものには、見せる手がない
-  const shown = main.fails.map(({ game, ply }) => ({ g: game, drop: game.drops.find((d) => d.ply === ply) })).filter((x) => x.drop);
+  const { name, why, steps } = CONCEPTS[id], see = failsOf(x, here);
   show("coach",
-    h("h1", {}, "あなたの弱点と直し方"),
-    h("div", { className: "card" }, h("b", {}, name),
-      h("p", {}, `直近${main.games}局で、${evidence(main)}`
-        + (main.fails.length === 1 ? "まだ1回だけなので、はっきりとは言えません。" : "")),
-      h("p", {}, why)),
+    h("h1", {}, x.name),
+    h("div", { className: "card" }, h("b", {}, name), x.status === "unsure" ? null : h("p", {}, evidence(x)), h("p", {}, why)),
     h("div", { className: "card" }, h("b", {}, "指すたびに、これをやる"), h("ol", {}, ...steps.map((s) => h("li", {}, s)))),
     root ? h("div", { className: "card" }, h("b", {}, "練習でわかった、つまずきの元"),
       h("p", {}, `「${causeName(root)}」が、まだわかっていません。最近の練習で${root.n}回、ここで間違えました。`),
-      canReach(root) ? btn(`${NAMES[root.type]}の動きを練習する`, () => practiceReach(root.type)) : null) : null,
-    makeQuiz(main.id, store.state.games, 1).length > 0 ? btn("基礎練習をする", () => practice(main.id), "main") : null,
-    shown.length > 0 ? btn(`自分の失敗を盤で見る（${shown.length}回）`, () => lesson(shown, 0, coach)) : null,
-    others.length > 0 ? h("p", {}, "ほかに見つかったこと") : null,
-    others.length > 0 ? h("ul", {}, ...others.map((o) => h("li", {}, `${CONCEPTS[o.id].name}（${o.fails.length}回）`))) : null,
-    compared(),
-    h("small", {}, "盤とエンジンの点数から決めた推定です。直してから3局指すと、次の弱点に変わります。"),
+      canReach(root) ? btn(`${NAMES[root.type]}の動きを練習する`, () => practiceReach(root.type, topic)) : null) : null,
+    makeQuiz(id, store.state.games, 1).length > 0 ? btn("基礎練習をする", () => practice(id, topic), "main") : playButton(),
+    see ? btn("自分の失敗を盤で見る", see) : null,
+    h("small", {}, "盤とエンジンの点数から決めた推定です。"),
     btn("ホームへ", home));
 }
 
-// 自分の対局の局面で、弱点の見方だけを練習する。記録には残さない
-const practice = (id) => runQuiz(() => makeQuiz(id, store.state.games, QUIZ_COUNT));
-const practiceReach = (type) => runQuiz(() => makeReach(type, store.state.games, QUIZ_COUNT));
+// 自分の対局の局面で、1つの見方だけを練習する。結果は topic の判定に使う。駒の動きだけの練習は残さない
+const practice = (id, topic) => runQuiz(() => makeQuiz(id, store.state.games, QUIZ_COUNT), topic, true);
+const practiceReach = (type, topic) => runQuiz(() => makeReach(type, store.state.games, QUIZ_COUNT), topic, false);
 const canReach = (c) => hasReach(c) && makeReach(c.type, store.state.games, 1).length > 0;
 
 // 盤のマスをさわって答える問題を1つ出す。間違えたら答えを出さず、1つ聞き返して原因を決め、教えてから考え直させる。
@@ -224,13 +270,13 @@ function showAnswer(t, { pos, from, reach, answers, why }, title, note, ...butto
   t.buttons(...buttons);
 }
 
-function runQuiz(make) {
-  const quizzes = make(), found = [];
+function runQuiz(make, topic, kept) {
+  const quizzes = make(), found = [], startedAt = new Date().toISOString();
   let right = 0;
 
   function ask(index) {
     const quiz = quizzes[index], { also = [] } = quiz;
-    const t = table("quiz", coach);
+    const t = table("quiz", () => coach(topic));
     t.side.textContent = `${index + 1} / ${quizzes.length}`;
     const next = () => (index < quizzes.length - 1 ? btn("次の問題", () => ask(index + 1), "main") : btn("おわり", done, "main"));
     poseQuiz(t, quiz, {
@@ -247,13 +293,19 @@ function runQuiz(make) {
   }
 
   function done() {
-    const [top] = tally(found);
+    const [top] = tally(found), before = understand(store.state);
+    if (kept) {
+      store.state.quizzes.push({ id: newId(), startedAt, topic, count: quizzes.length, right });
+      if (!save()) return;
+      share.run();
+    }
     show("coach", h("h1", {}, `${quizzes.length}問のうち、${right}問を1回で正解`),
       top ? h("div", { className: "card" }, h("b", {}, "先生の見立て"),
         h("p", {}, top.n > 1 ? `わかっていないのは「${causeName(top)}」です。今日は${top.n}回、ここで間違えました。` : `間違いの原因は「${causeName(top)}」のようです。1回だけなので、まだはっきりしません。`),
-        canReach(top) ? btn(`${NAMES[top.type]}の動きを練習する`, () => practiceReach(top.type), "main") : null)
+        canReach(top) ? btn(`${NAMES[top.type]}の動きを練習する`, () => practiceReach(top.type, topic), "main") : null)
         : h("p", {}, "全部見えています。対局でも、指すたびに同じところを見ましょう。"),
-      btn("もう一度", () => runQuiz(make)), btn("弱点と直し方へ", coach), btn("ホームへ", home));
+      youCard(() => coach(topic), before), nextCard(),
+      btn("もう一度", () => runQuiz(make, topic, kept)), btn("直し方へ", () => coach(topic)), btn("ホームへ", home));
   }
   ask(0);
 }
@@ -278,11 +330,14 @@ function drawHome() {
   const count = todaysDrills(state.drills, today()).length;
   const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => importFile(file) });
   const cards = (passed) => { const list = lessons.filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
+  const you = youCard(home);
   show("home",
     h("h1", {}, "将棋トレーナー"),
+    nextCard(),
+    you ? h("details", {}, h("summary", {}, "わかった所と、まだの所"), you) : null,
     ...cards(false),
     levelCard(),
-    state.current ? btn("続きから", () => game(), "main") : btn(`レベル${level().level}の相手と対局する`, () => startGame(), "main"),
+    playButton(),
     ...cards(true),
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
     count > 0 ? btn(`今日のドリル（${count}問）`, () => drills(), "main") : null,
@@ -520,6 +575,7 @@ function result(g, addedCount = 0, back) {
   const { games } = store.state;
   const now = level().level, before = games.at(-1) === g ? judgeLevel(games.slice(0, -1)).level : now;
   const ready = todaysDrills(store.state.drills, today()).length;
+  const changed = games.at(-1) === g ? understand({ ...store.state, games: games.slice(0, -1) }) : null;
   const label = (d) => explain(g.moves.slice(0, d.ply), { best: [], line: [], ...d }).title;
   const items = picked.map((d, i) => {
     const el = btn("", () => teach(i));
@@ -533,6 +589,8 @@ function result(g, addedCount = 0, back) {
     picked.length === 0 ? h("p", {}, "大きく悪い手はありませんでした。") : h("p", {}, "この対局で悪かった手です。盤で1手ずつ説明します。"),
     picked.length > 0 ? h("div", { className: "list" }, ...items) : null,
     picked.length > 0 ? btn("説明を見る", () => teach(0), "main") : null,
+    youCard(() => result(g, 0, back), changed),
+    nextCard(),
     levelCard(),
     addedCount > 0 ? h("p", {}, `ドリルに${addedCount}問加えました。`) : null,
     ready > 0 ? btn(`今日のドリル（${ready}問）`, () => drills()) : null,

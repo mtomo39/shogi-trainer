@@ -22,7 +22,7 @@ test("悪くなっていなければ失敗に数えない", () => {
 test("ねらわれた駒を放っておいた。場面の数も数える", () => {
   const m = moments(game(["7g7f", "3c3d", "8h4d", "9c9d", "9g9f"], [0, 0, 0, 0, 0, 800]));
   assert.deepEqual(m.fails.map((f) => [f.id, f.ply]), [["target", 4]]);
-  assert.equal(m.seen.target, 1);
+  assert.equal(m.scenes.filter((s) => s.id === "safe").length, 2); // 角を4四へ動かしたときと、放っておいたとき
 });
 test("ただで取れる駒を取らなかった", () => {
   const m = moments(game(["7g7f", "3c3d", "2g2f", "2b5e", "9g9f"], [0, 0, 0, 0, 800, 0]));

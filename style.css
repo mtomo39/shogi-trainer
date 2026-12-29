@@ -95,3 +95,6 @@ ol { margin: 0; padding-left: 1.4em; }
 .words { display: flex; flex-wrap: wrap; gap: 8px; }
 form { display: flex; flex-direction: column; gap: 12px; }
 input[type="password"] { min-height: 46px; padding: 0 12px; border: 1px solid #a98b50; border-radius: 10px; font-size: 17px; }
+.you li { margin-bottom: 8px; }
+.you li small { display: block; color: #6a4a16; }
+.you li button:not(.cell) { min-height: 36px; }

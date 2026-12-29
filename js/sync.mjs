@@ -5,7 +5,7 @@ import { checkItem } from "./store.mjs";
 
 const KEY = "shogi-trainer-sync"; // 合言葉が入る。記録とは別に置き、書き出しに入れない
 const CHARS = 500000; // 一度に送る文字数の目安
-const FORMAT = 2; // 読める記録の種類が増えたら上げる。前の版が飛ばした記録を受け取り直す
+const FORMAT = 3; // 読める記録の種類が増えたら上げる。前の版が飛ばした記録を受け取り直す
 const OLDEST = 1; // 前からある件の時刻。どの新しい変更にも負ける
 
 // known は件ごとの [変えた時刻, 指紋, 送ったか]。送ったかは false、返事がまだの "tried"、true のどれか。first は最初の送受信が終わるまで true
@@ -35,10 +35,10 @@ const gameBody = (g) => (g.drops === null ? { ...g, evals: [] } : g);
 // 戦法の進み具合は、種類はどれも bogin で、ID で分ける。棒銀の ID は前の版から course
 const COURSE_AT = Object.fromEntries(Object.keys(COURSES).map((c) => [c === "bogin" ? "course" : c, c]));
 
-function itemsOf({ games, drills, practices, causes, ...state }) {
+function itemsOf({ games, drills, practices, causes, quizzes = [], ...state }) {
   return [
     ...games.map((g) => ["game", g.id, gameBody(g)]), ...drills.map((d) => ["drill", d.id, d]), ...practices.map((p) => ["practice", p.id, p]),
-    ...causes.map((c) => ["cause", c.key, c]), ...Object.entries(COURSE_AT).filter(([, c]) => !isNew(state[c])).map(([id, c]) => ["bogin", id, state[c]]),
+    ...causes.map((c) => ["cause", c.key, c]), ...quizzes.map((q) => ["quiz", q.id, q]), ...Object.entries(COURSE_AT).filter(([, c]) => !isNew(state[c])).map(([id, c]) => ["bogin", id, state[c]]),
   ].map(([kind, id, body]) => ({ kind, id, body }));
 }
 
@@ -60,7 +60,7 @@ export function stamp(state, link, now) {
   });
 }
 
-const LISTS = { game: "games", drill: "drills", practice: "practices", cause: "causes" };
+const LISTS = { game: "games", drill: "drills", practice: "practices", cause: "causes", quiz: "quizzes" };
 const idOf = (kind, body) => (kind === "cause" ? body.key : body.id);
 const better = (a, b) => a.history.length > b.history.length || (a.history.length === b.history.length && a.id < b.id);
 
@@ -83,6 +83,7 @@ function tidy(state) {
   const by = (key) => (a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0);
   state.games = [...state.games].sort(by("startedAt"));
   state.practices = [...state.practices].sort(by("startedAt"));
+  state.quizzes = [...state.quizzes].sort(by("startedAt"));
   state.causes = [...state.causes].sort(by("date")).slice(-CAUSES_MAX);
 }
 

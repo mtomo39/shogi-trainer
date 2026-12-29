@@ -270,15 +270,14 @@ check("レベル: 勝つと上がり、弱点と次の目標が出る", async ({
 });
 // 4四の角を取られるまま放っておく。10手目からの局面で基礎練習を作れる
 const WEAK_MOVES = "7g7f 3c3d 8h4d 9c9d 9g9f 9d9e 9f9e 1c1d 1g1f 1d1e 1f1e 2b4d".split(" ");
-const WEAK_GAME = { ...BAD_GAME, moves: WEAK_MOVES, evals: WEAK_MOVES.concat("").map((_, i) => (i === 11 ? { score: { cp: 900 }, pv: [] } : EV)),
+const WEAK_GAME = { ...BAD_GAME, moves: WEAK_MOVES, evals: WEAK_MOVES.concat("").map((_, i) => (i % 2 === 1 ? { score: { cp: 900 }, pv: [] } : EV)),
   drops: [{ ply: 10, move: "1f1e", drop: 900, kind: "material" }] };
 check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { games: [WEAK_GAME] });
+  await see(page, "次はこれ");
+  await button(page, "直し方を見る");
   await see(page, "ねらわれている駒に気づいていない");
-  await button(page, "どう直すか教わる");
-  await see(page, "そのうち1回で失敗しています");
-  await see(page, "まだ1回だけ");
   await button(page, "基礎練習をする");
   await see(page, "取られると損する自分の駒は？");
   await fits(page);
@@ -320,10 +319,9 @@ check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ co
   await fits(page);
   await button(page, "ホーム");
   await see(page, "練習でわかった、つまずきの元");
-  await page.reload();
-  await button(page, "どう直すか教わる");
+  assert.deepEqual((await saved(page)).quizzes.map((q) => [q.topic, q.count, q.right]), [["safe", 2, 0]]); // 駒の動きだけの練習は残さない
   await see(page, "「角が、遠くまで届くこと」が、まだわかっていません");
-  await button(page, "自分の失敗を盤で見る（1回）");
+  await button(page, "自分の失敗を盤で見る");
   await see(page, "これが、11手目の、あなたの手です。", 10000);
 });
 check("盤: 外に数字が出て、マスの列と段に合う", async ({ context, url }) => {
@@ -1007,11 +1005,69 @@ check("一覧: 11件目は「もっと見る」で出る", async ({ context, url
 const MISSES = (id, n) => { const moves = "2h3h 8b7b 3h2h 7b8b".split(" ").slice(0, 2 * n || 1);
   return { ...GAME(id), moves, drops: [], evals: [...moves, ""].map((_, i) => (i % 2 === 0 && i < 2 * n ? { score: { mate: 1, win: true }, pv: [] } : EV)) }; };
 const text = (page) => page.evaluate(() => document.body.innerText);
+// ---- 今のあなた ----
+check("判定: わかった所とまだの所、次にやること、証拠の手が出る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await see(page, "次はこれ");
+  await see(page, "棒銀を決める");
+  assert.doesNotMatch(await text(page), /わかった所/); // 記録がなければ、判定は出さない
+  await seed(page, { games: Array.from({ length: 5 }, (_, i) => ({ ...WEAK_GAME, id: `w${i}` })) });
+  await see(page, "駒をただで取られない");
+  await page.$eval("details", (e) => { e.open = true; });
+  await see(page, "駒を取られそうな場面が");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/you.png`, fullPage: true });
+  await button(page, "どの手？");
+  await see(page, "これが、11手目の、あなたの手です。", 10000);
+  await fits(page);
+  await button(page, "ホーム");
+  await button(page, "直し方を見る");
+  await see(page, "指すたびに、これをやる");
+  await see(page, "ねらわれている駒に気づいていない");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/how.png`, fullPage: true });
+  await button(page, "基礎練習をする");
+  await see(page, "取られると損する自分の駒は？");
+});
+check("判定: 場面が足りなければ問題で確かめ、結果で次が変わる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [WEAK_GAME], quizzes: [{ id: "q", startedAt: "2026-01-01T00:00:00.000Z", topic: "take", count: 5, right: 5 }],
+    practices: [0, 1].map((i) => ({ ...RUN, id: `p${i}` })) });
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("shogi-trainer")); s.quizzes = ["safe", "safe"].map((topic, i) => ({ id: `s${i}`, startedAt: "2027-01-01T00:00:00.000Z", topic, count: 5, right: 0 }))
+    .concat(["take", "trade"].map((topic) => ({ id: topic, startedAt: "2026-01-01T00:00:00.000Z", topic, count: 5, right: 5 }))); localStorage.setItem("shogi-trainer", JSON.stringify(s)); });
+  await page.reload(); await ready(page);
+  await see(page, "自分の玉の危険に気づく"); // 「ただで取られない」は2回続けたので、次のもの
+  await button(page, "問題で確かめる");
+  await see(page, "自分の玉が動けるマスは？");
+  await fits(page);
+});
+check("判定: 玉が動いていない対局は、40手目の盤を見せる", async ({ context, url }) => {
+  const page = await open(context, url);
+  const moves = Array.from({ length: 11 }, () => ["2h3h", "8b7b", "3h2h", "7b8b"]).flat();
+  await seed(page, { ...course({ stage: 6, day: "2026-01-01", passed: "2026-01-02", checked: true }),
+    games: Array.from({ length: 5 }, (_, i) => ({ ...GAME(String(i)), moves, drops: [], evals: Array(45).fill(EV) })),
+    quizzes: ["safe", "take", "trade", "king", "mate"].map((topic, i) => ({ id: `q${i}`, startedAt: "2026-01-01T00:00:00.000Z", topic, count: 5, right: 5 })) });
+  await see(page, "40手より長い対局が5回あり、0回できました。");
+  await button(page, "直し方を見る");
+  await button(page, "自分の失敗を盤で見る");
+  await see(page, "40手目の盤です。");
+  assert.deepEqual(await list(page, ".missed"), ["5i"]);
+  await fits(page);
+  await button(page, "もどる");
+  await see(page, "玉を守る前に、戦いを始めている");
+});
+check("判定: 対局のあとに、変わったことと次にやることが出る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [...Array.from({ length: 4 }, (_, i) => MISSES(String(i), 1)), { ...MISSES("last", 1), startedAt: "2026-12-30T00:00:00.000Z" }] });
+  await button(page, "過去の対局");
+  await page.$eval(".list button", (b) => b.click());
+  await see(page, "「相手の詰みを見つける」が、「まだ」に変わりました。");
+  await see(page, "次はこれ");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/result.png`, fullPage: true });
+});
 check("先生: 前とくらべた回数が出る", async ({ context, url }) => {
   const page = await open(context, url);
   const runs = Array.from({ length: 10 }, (_, i) => ({ ...RUN, id: `r${i}`, stops: i < 5 ? RUN.stops : [] }));
   await seed(page, { practices: runs, games: [2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
-  await button(page, "どう直すか教わる");
+  await button(page, "前とくらべる");
   await see(page, "「相手の玉を詰ませる形が見えていない」は、前の10局で12回、最近の10局で5回です。へっています。");
   await see(page, `棒銀の練習で止められた手は、前の5回で${5 * RUN.stops.length}手、最近の5回で0手です。`);
   assert.doesNotMatch(await text(page), /強くなった/);
@@ -1020,13 +1076,13 @@ check("先生: 前とくらべた回数が出る", async ({ context, url }) => {
 check("先生: くり返す失敗が、何局で出たか分かる", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { games: [0, 0, 0, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
-  await button(page, "どう直すか教わる");
+  await button(page, "前とくらべる");
   await see(page, "は、最近の6局のうち3局で出ています。");
 });
 check("先生: 局数が足りなければ、あと何局かを出す", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { games: [1, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
-  await button(page, "どう直すか教わる");
+  await button(page, "前とくらべる");
   await see(page, "あと2局で、癖を調べられます。");
   assert.doesNotMatch(await text(page), /練習で止められた手/);
 });
@@ -1034,7 +1090,6 @@ check("先生: 最近の弱点がなくても、前とくらべられる", async
   const page = await open(context, url);
   await seed(page, { games: [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].map((n, i) => MISSES(String(i), n)) });
   await button(page, "前とくらべる");
-  await see(page, "弱点は見つかりませんでした");
   await see(page, "前の6局で6回、最近の10局で0回です。へっています。");
   await button(page, "ホームへ");
   await screen(page, "home");

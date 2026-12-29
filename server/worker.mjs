@@ -1,5 +1,5 @@
 // 記録を受け取り、ほかの端末で変わった分を返す。消す窓口は作らない
-const KINDS = ["game", "drill", "bogin", "practice", "cause"];
+const KINDS = ["game", "drill", "bogin", "practice", "cause", "quiz"];
 const ITEMS = 50; // 一度に送る件と受け取る件の上限
 const BODY_MAX = 200000; // 1件の文字数の上限
 const REQUEST_MAX = 4000000;

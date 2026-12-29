@@ -4,6 +4,7 @@ import worker from "../server/worker.mjs";
 import { newCourse } from "../js/course.mjs";
 import { parseImport, Store } from "../js/store.mjs";
 import { addMissing, exchange, newLink, openLink, saveLink, stamp } from "../js/sync.mjs";
+import { understand } from "../js/understand.mjs";
 import { CODE, fakeEnv } from "./d1.mjs";
 
 class FakeStorage {
@@ -281,4 +282,12 @@ test("前の版が飛ばした記録を、新しい版で開いたときに1回�
   const { cursor } = b.link;
   assert.ok(cursor > 0);
   assert.equal(openLink(b.storage, false).cursor, cursor);
+});
+test("基礎練習の結果を共有し、2台の判定が同じになる", async () => {
+  const quiz = (id, day, right) => ({ id, startedAt: `2026-12-${day}T00:00:00.000Z`, topic: "take", count: 5, right });
+  const env = fakeEnv(), a = device(env, { quizzes: [quiz("q2", "02", 5)] }), b = device(env, { quizzes: [quiz("q1", "01", 1)] });
+  await a.sync(); await b.sync(); await a.sync();
+  assert.deepEqual(ids(a.state.quizzes), ["q1", "q2"]);
+  assert.deepEqual(understand(a.state), understand(b.state));
+  assert.equal(understand(a.state).find((x) => x.id === "take").status, "known");
 });

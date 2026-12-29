@@ -1,0 +1,79 @@
+// 指した手から、何がわかっているかを決め、次にやることを選ぶ。判定は保存せず、記録から毎回計算する
+import { BACK_FAILS, KNOWN_RATE, LEVEL_GAMES, SCENES_MAX, SCENES_MIN } from "./config.mjs";
+import { CHECK, COURSES, GOAL_ONLY, status as courseStatus } from "./course.mjs";
+import { moments } from "./diagnose.mjs";
+
+// 習う順番。後ろに足していく。concepts は直し方（coach.mjs）
+export const TOPICS = [
+  { id: "safe", name: "駒をただで取られない", scene: "駒を取られそうな場面", concepts: ["target", "land", "guard"] },
+  { id: "take", name: "得して取れる駒を取る", scene: "得して取れる駒があった場面", concepts: ["take"] },
+  { id: "trade", name: "駒の交換で損をしない", scene: "駒を取ると、取り返される場面", concepts: ["trade"] },
+  { id: "king", name: "自分の玉の危険に気づく", concepts: ["king"] },
+  { id: "mate", name: "相手の詰みを見つける", scene: "3手以内で詰ませられた場面", concepts: ["mate"] },
+  { id: "bogin", name: "棒銀を決める" },
+  { id: "castle", name: "玉を安全な所へ動かす", scene: "40手より長い対局", concepts: ["castle"] },
+  { id: "migi", name: "右四間飛車を決める" },
+];
+
+const failedOften = (games) => games.slice(-LEVEL_GAMES).filter((g) => g.includes(false)).length >= BACK_FAILS;
+
+// games は対局ごとの、場面でできたかどうか。quizzes は古い順の、確かめる問題の結果
+export function settle(games, quizzes = []) {
+  let status = "unsure", ok = 0, count = 0;
+  const judge = (often) => {
+    if (count < SCENES_MIN) return;
+    if (ok / count >= KNOWN_RATE) status = "known";
+    else if (status === "known") status = often ? "back" : "known";
+    else if (status === "unsure") status = "yet";
+  };
+  games.forEach((_, i) => {
+    const seen = games.slice(0, i + 1).flat().slice(-SCENES_MAX);
+    count = seen.length;
+    ok = seen.filter(Boolean).length;
+    judge(failedOften(games.slice(0, i + 1)));
+  });
+  for (let i = quizzes.length - 1; i >= 0 && count < SCENES_MIN; i--) {
+    ok += quizzes[i].right;
+    count += quizzes[i].count;
+    judge(false);
+  }
+  return { status, ok, count };
+}
+
+function judgeCourse(state, id) {
+  const runs = state.practices.filter((p) => (p.tactic ?? "bogin") === id);
+  if (state[id].passed) return "known";
+  if (runs.some((p) => p.stage === CHECK) && state[id].stage >= GOAL_ONLY) return "back"; // 合格のあとの確認で失敗した
+  return runs.length > 0 || state[id].stage > 1 ? "yet" : "unsure";
+}
+
+// shortcut: 開いたときに全部の対局を調べる（PCで200局に約1.3秒）。待たされるようになったら、対局ごとの場面を保存する
+export function understand(state) {
+  const games = state.games.filter((g) => g.drops && !g.assist);
+  return TOPICS.map((topic) => {
+    const { id, concepts } = topic;
+    if (Object.hasOwn(COURSES, id)) return { ...topic, status: judgeCourse(state, id), fails: [] };
+    const fails = games.flatMap((game) => moments(game).fails.filter((f) => concepts.includes(f.id)).map((f) => ({ ...f, game })));
+    const quizzes = state.quizzes.filter((q) => q.topic === id);
+    if (id !== "king") return { ...topic, ...settle(games.map((g) => moments(g).scenes.filter((s) => s.id === id).map((s) => s.ok)), quizzes), fails, quizzed: quizzes.length > 0 && games.flatMap((g) => moments(g).scenes).filter((s) => s.id === id).length < SCENES_MIN };
+    // 玉の危険は、気づけた場面を盤から数えられない（docs の設計書）
+    const known = settle([], quizzes), often = failedOften(games.map((g) => moments(g).fails.map((f) => f.id !== "king")));
+    return { ...topic, ...known, status: often ? (known.status === "known" ? "back" : "yet") : known.status, often, fails };
+  });
+}
+
+// 次にやること。null なら、1局指す
+export function nextUp(state, today, list = understand(state)) {
+  const bogin = list.find((x) => x.id === "bogin");
+  if (state.games.length === 0) return bogin.status === "unsure" ? bogin : null;
+  const left = list.filter((x) => x.status !== "known" && !(Object.hasOwn(COURSES, x.id) && courseStatus(state[x.id], today) === "wait"));
+  const order = [...left.filter((x) => x.status === "back"), ...left.filter((x) => x.status !== "back")];
+  // 同じものが2回続いたら、その次を出す
+  const done = [...state.games.map((g) => [g.startedAt, null]), ...state.quizzes.map((q) => [q.startedAt, q.topic]),
+    ...state.practices.map((p) => [p.startedAt, p.tactic ?? "bogin"])].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-2).map((x) => x[1]);
+  const tired = done[0] === done[1] ? done[0] : null;
+  return order.find((x) => x.id !== tired) ?? order[0] ?? null;
+}
+
+// before から判定が変わったもの
+export const changes = (before, after) => after.filter((x) => x.status !== "unsure" && before.find((b) => b.id === x.id).status !== x.status);
