@@ -31,6 +31,13 @@ test("練習を1手ずつ見せ、止められた手は指した場面に赤く�
   assert.match(steps[4].text, /指し直して、.*2七の歩を2六/);
   assert.doesNotMatch(steps[1].text, /指し直して/);
 });
+test("成功の続きは、始まりの盤から見せる", () => {
+  const p = run({ tactic: "follow", stage: 2, from: 2, moves: ["2g2f", "8c8d", "2f2e", "8d8e"], stops: [{ ply: 2, move: "2h3h" }], result: "limit" });
+  assert.match(practiceRow(p).title, /成功の続き　段階2　まだ勝ちきっていない$/);
+  assert.match(practiceRow({ ...p, result: "mate" }).title, /勝ち$/);
+  const steps = practiceSteps(p);
+  assert.deepEqual(steps.map((s) => s.moves.length), [3, 3, 4]);
+});
 test("止められたままやめた回も、最後まで見られる", () => {
   const steps = practiceSteps(run({ moves: ["7g7f", "3c3d"], stops: [{ ply: 2, move: "8h3c+" }], result: null }));
   assert.equal(steps.length, 3);

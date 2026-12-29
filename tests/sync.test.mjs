@@ -291,3 +291,10 @@ test("基礎練習の結果を共有し、2台の判定が同じになる", asyn
   assert.deepEqual(understand(a.state), understand(b.state));
   assert.equal(understand(a.state).find((x) => x.id === "take").status, "known");
 });
+test("見分けと成功の続きの結果も共有し、2台の判定と次にやることが同じになる", async () => {
+  const quiz = { id: "q", startedAt: "2026-12-01T00:00:00.000Z", topic: "switch", count: 5, right: 5 };
+  const follow = (id, stage) => ({ id, tactic: "follow", startedAt: `2026-12-0${stage}T00:00:00.000Z`, stage, from: 2, retry: false, moves: ["2g2f", "8c8d", "2f2e"], stops: [], result: "mate" });
+  const env = fakeEnv(), a = device(env, { quizzes: [quiz], practices: [follow("f1", 1), follow("f3", 3)] }), b = device(env, { practices: [follow("f2", 2)] });
+  await a.sync(); await b.sync(); await a.sync();
+  for (const d of [a, b]) for (const id of ["switch", "follow"]) assert.equal(understand(d.state).find((x) => x.id === id).status, "known", id);
+});

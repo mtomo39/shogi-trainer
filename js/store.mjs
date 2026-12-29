@@ -1,5 +1,5 @@
 import { CAUSES_MAX, EXPORT_REMIND_DAYS, INTERVALS, OPPONENT_MISS } from "./config.mjs";
-import { CHECK, COURSES, FOES, GOAL_ONLY, LAST, newCourse, WON } from "./course.mjs";
+import { CHECK, COURSES, FOES, FOLLOW, FOLLOW_LAST, GOAL_ONLY, LAST, newCourse, WON } from "./course.mjs";
 import { addDays } from "./drill.mjs";
 import { positionFrom } from "./rules.mjs";
 import { HOW } from "./teach.mjs";
@@ -135,17 +135,20 @@ function checkCourse(c) {
   return { stage, done, day, passed, checked, words };
 }
 
-// 戦法の練習の1回。tactic がない回は棒銀。stops は止められた手で、moves には入らない。result が null なら途中でやめた回
+// 戦法の練習の1回。tactic がない回は棒銀。成功の続きの回には、相手の種類のかわりに、始まりの盤までの手数 from がある。stops は止められた手で、moves には入らない。result が null なら途中でやめた回
 const RUN_RESULTS = [null, ...WON, "limit", "lose", "draw"];
+const FOLLOW_RESULTS = [null, "mate", "limit", "lose", "draw"];
 function checkPractice(p) {
-  const what = "戦法の練習の回";
+  const what = "戦法の練習の回", follow = p?.tactic === FOLLOW;
   check(typeof p?.id === "string" && !Number.isNaN(Date.parse(p.startedAt)) && typeof p.retry === "boolean"
-    && (p.tactic === undefined || Object.hasOwn(COURSES, p.tactic)), what);
-  check(Number.isInteger(p.stage) && p.stage >= 1 && p.stage <= CHECK && FOES.includes(p.foe) && RUN_RESULTS.includes(p.result), what);
+    && (follow || p.tactic === undefined || Object.hasOwn(COURSES, p.tactic)), what);
+  check(Number.isInteger(p.stage) && p.stage >= 1 && p.stage <= (follow ? FOLLOW_LAST : CHECK), what);
+  check(follow ? FOLLOW_RESULTS.includes(p.result) : FOES.includes(p.foe) && RUN_RESULTS.includes(p.result), what);
   checkMoves(p.moves, what);
+  check(!follow || (p.from % 2 === 0 && p.from >= 0 && p.from <= p.moves.length), what);
   check(Array.isArray(p.stops), what);
   for (const s of p.stops) {
-    check(Number.isInteger(s?.ply) && s.ply >= 0 && s.ply <= p.moves.length && (s.cause === undefined || isCause(s.cause)), what);
+    check(Number.isInteger(s?.ply) && s.ply >= (follow ? p.from : 0) && s.ply <= p.moves.length && (s.cause === undefined || isCause(s.cause)), what);
     checkMoves([...p.moves.slice(0, s.ply), s.move], what);
   }
 }

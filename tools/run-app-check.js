@@ -549,7 +549,7 @@ async function follow(page, limit = 18) {
     if (await page.$(".promote")) await button(page, await page.evaluate(() => /成り|成って/.test(document.querySelector(".talk").textContent)) ? "成る" : "成らない");
     const n = await page.$eval(".side", (e) => e.textContent);
     await button(page, "指す");
-    await page.waitForFunction((k) => document.querySelector(".side").textContent !== k || document.body.innerText.includes("成功！"), { timeout: 30000 }, n);
+    await page.waitForFunction((k) => document.querySelector(".side").textContent !== k || /成功！|勝ちました|区切ります/.test(document.body.innerText), { timeout: 30000 }, n);
   }
   throw new Error(`終わらない。画面: ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 300)}`);
 }
@@ -817,6 +817,162 @@ check("棒銀: 中断中の対局があれば、続きのボタンを出さな�
   assert.equal((await saved(page)).current.moves.length, 2);
 });
 
+// ---- 棒銀のその先 ----
+const PASSED = { stage: 6, day: "2026-01-01", passed: "2026-01-02", checked: true };
+const QUIZZES = (...topics) => topics.map((topic, i) => ({ id: `z${i}`, startedAt: "2026-01-01T00:00:00.000Z", topic, count: 5, right: 5 }));
+const WON_RUN = (stage) => ({ id: `f${stage}`, tactic: "follow", startedAt: `2026-01-0${stage}T00:00:00.000Z`, stage, from: 2, retry: false, moves: ["2g2f", "8c8d", "2f2e"], stops: [], result: "mate" });
+const shoot = (page, name) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/${name}.png` });
+const words = (page) => page.evaluate(() => document.body.innerText);
+// 説明を最後まで読む。どの画面もはみ出さないこと
+async function read(page) {
+  for (;;) {
+    await fits(page);
+    assert.ok(await page.$eval(".talk", (e) => e.scrollHeight <= e.clientHeight), `文が収まらない: ${await page.$eval(".talk", (e) => e.textContent)}`);
+    if (!/次へ/.test(await page.$eval(".bar", (e) => e.textContent))) return;
+    await button(page, "次へ");
+  }
+}
+check("見分け: 初めは例で説明し、間違えると取られる所を見せ、5問の結果が残る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, course({ stage: 1 }));
+  await button(page, "続けるか変えるかを見分ける");
+  await see(page, "青い銀が、2六まで来ました。");
+  await shoot(page, "switch-intro");
+  await read(page);
+  await button(page, "問題を解く");
+  let right = 0;
+  for (let i = 1; i <= 5; i++) {
+    await see(page, `${i} / 5`);
+    await fits(page);
+    if (i === 1) await shoot(page, "switch-ask");
+    await tap(page, sq("5e")); // 関係のないマスでは何も起きない
+    await button(page, "どちらも取られる");
+    if (/行けるマスがあります/.test(await words(page))) {
+      if (right === 0) await shoot(page, "switch-wrong");
+      await read(page);
+      await button(page, "もう一度考える");
+      await tap(page, sq("1e"));
+      if (/そこは取られます/.test(await words(page))) {
+        await shoot(page, "switch-taken");
+        await read(page);
+        await button(page, "もう一度考える");
+        await tap(page, sq("3e"));
+      }
+      await see(page, "できました！");
+    } else {
+      right++;
+      await see(page, "正解！");
+    }
+    await read(page);
+    await button(page, i < 5 ? "次の問題" : "おわり");
+  }
+  await see(page, `5問のうち、${right}問を1回で正解`);
+  await see(page, "「続けるか変えるかを見分ける」が、「まだ」に変わりました。");
+  await shoot(page, "switch-done");
+  const { quizzes } = await saved(page);
+  assert.deepEqual(quizzes.map((q) => [q.topic, q.count, q.right]), [["switch", 5, right]]);
+  await button(page, "もう一度"); // 2回目は説明を出さない
+  await see(page, "1 / 5");
+});
+check("見分け: 取られるマスを選ぶと取る手まで見せ、答えも見られる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { ...course({ stage: 1 }), quizzes: QUIZZES("switch") });
+  for (let i = 0; i < 10; i++) {
+    await button(page, "続けるか変えるかを見分ける");
+    await tap(page, sq("3e"));
+    if (/そこは取られます/.test(await words(page))) break;
+    await button(page, "ホーム");
+  }
+  await see(page, "だから、銀のいるマスへ来られます。");
+  await button(page, "次へ");
+  await see(page, "銀を取りました");
+  await button(page, "答えを見る");
+  await see(page, "答え");
+  await read(page);
+  await button(page, "次の問題");
+  await see(page, "2 / 5");
+});
+check("続き: 段階1を案内どおりに指すと勝ち、段階2へ進む", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, course({ stage: 1 }));
+  await button(page, "成功の続きを指す");
+  await see(page, "相手の玉を詰ますまで指します");
+  await shoot(page, "follow-open");
+  await read(page);
+  await button(page, "始める");
+  await myTurn(page, await page.$eval(".side", (e) => parseInt(e.textContent)));
+  await shoot(page, "follow-1");
+  await follow(page, 40);
+  await see(page, "勝ちました！");
+  await see(page, "段階2に進みました");
+  await shoot(page, "follow-won");
+  const { practices: [p], bogin: b } = await saved(page);
+  assert.deepEqual([p.tactic, p.stage, p.result, p.retry, b.stage], ["follow", 1, "mate", false, 1]);
+  assert.ok(p.from > 0 && p.moves.length > p.from);
+  await button(page, "次の段階へ");
+  await see(page, "見る所だけを言います");
+  await button(page, "始める");
+  await myTurn(page, await page.$eval(".side", (e) => parseInt(e.textContent)));
+  assert.deepEqual(await list(page, ".cell.asked"), []);
+  await see(page, "見る所");
+  await shoot(page, "follow-2");
+  await button(page, "ホーム");
+  await see(page, "今は段階2 / 3です。");
+});
+check("続き: 段階3は何も出ず、駒を捨てる手は止める。合格すると下へ移る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { ...course({ stage: 1 }), practices: [WON_RUN(1), WON_RUN(2), { ...WON_RUN(3), tactic: "bogin", stage: 1, foe: "open", from: undefined, result: "dragon",
+    moves: "2g2f 8c8d 2f2e 9c9d 2e2d 2c2d 2h2d 3c3d 2d2c+ 8d8e".split(" ") }] });
+  await button(page, "成功の続きを指す");
+  await button(page, "始める");
+  await turnIs(page, 11);
+  assert.deepEqual(await list(page, ".cell.asked, .cell.hit"), []);
+  assert.doesNotMatch(await words(page), /見る所/);
+  await play(page, "2c", "3b"); // 龍を捨てる
+  await see(page, "取られると損する自分の駒は？", 20000);
+  await tap(page, sq("3b"));
+  await button(page, "答え合わせ");
+  await button(page, "指し直す");
+  await turnIs(page, 11);
+  const run = (await saved(page)).practices.at(-1);
+  assert.deepEqual([run.tactic, run.stage, run.from, run.stops.map((s) => s.move)], ["follow", 3, 10, ["2c3b"]]);
+  await button(page, "ホーム");
+  await button(page, "過去の対局");
+  await row(page, "成功の続き　段階3");
+  await see(page, "この手は止められました");
+  await fits(page);
+  await seed(page, { ...course(PASSED), practices: [1, 2, 3].map(WON_RUN), quizzes: QUIZZES("switch") });
+  const t = await words(page);
+  assert.ok(t.includes("合格しています。") && t.indexOf("棒銀のその先") > t.indexOf("相手と対局する"));
+});
+check("続き: 棒銀が成功した画面から、同じ盤で始められる", async ({ context, url }) => {
+  const page = await bogin(context, url, { stage: 1 });
+  await follow(page);
+  await see(page, "成功！");
+  await toEnd(page);
+  await fits(page);
+  await shoot(page, "bogin-won");
+  const { practices: [p] } = await saved(page);
+  await button(page, "続きを練習する");
+  await see(page, "相手の玉を詰ますまで指します");
+  await read(page);
+  await button(page, "始める");
+  await myTurn(page, p.moves.length + 1);
+});
+check("判定: 棒銀に合格したら、見分け、続きの順にすすめる", async ({ context, url }) => {
+  const page = await open(context, url);
+  const base = { ...course(PASSED), games: [GAME("a")] }, five = ["safe", "take", "trade", "king", "mate"];
+  await seed(page, { ...base, quizzes: QUIZZES(...five) });
+  await see(page, "銀で攻め続けるか、攻め方を変えるか。");
+  assert.match(await words(page), /次はこれ\s+続けるか変えるかを見分ける/);
+  await seed(page, { ...base, quizzes: QUIZZES(...five, "switch"), practices: [WON_RUN(1)] });
+  assert.match(await words(page), /次はこれ\s+成功のあと、勝ちきる\s+3段階のうち、今は段階2です。/);
+  await button(page, "はじめる");
+  await see(page, "見る所だけを言います");
+  await seed(page, { ...course({ stage: 2 }), games: [GAME("a")], quizzes: QUIZZES(...five) });
+  assert.match(await words(page), /次はこれ\s+棒銀を決める/);
+});
+
 // ---- 記録の共有 ----
 // 手元で動かす受付。合言葉ごとに別のデータベースにして、同時に走る確認を混ぜない
 const desks = new Map();
@@ -1044,7 +1200,8 @@ check("判定: 玉が動いていない対局は、40手目の盤を見せる", 
   const moves = Array.from({ length: 11 }, () => ["2h3h", "8b7b", "3h2h", "7b8b"]).flat();
   await seed(page, { ...course({ stage: 6, day: "2026-01-01", passed: "2026-01-02", checked: true }),
     games: Array.from({ length: 5 }, (_, i) => ({ ...GAME(String(i)), moves, drops: [], evals: Array(45).fill(EV) })),
-    quizzes: ["safe", "take", "trade", "king", "mate"].map((topic, i) => ({ id: `q${i}`, startedAt: "2026-01-01T00:00:00.000Z", topic, count: 5, right: 5 })) });
+    practices: [1, 2, 3].map(WON_RUN),
+    quizzes: ["safe", "take", "trade", "king", "mate", "switch"].map((topic, i) => ({ id: `q${i}`, startedAt: "2026-01-01T00:00:00.000Z", topic, count: 5, right: 5 })) });
   await see(page, "40手より長い対局が5回あり、0回できました。");
   await button(page, "直し方を見る");
   await button(page, "自分の失敗を盤で見る");

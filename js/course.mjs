@@ -39,3 +39,8 @@ export function finish(course, { stage, foe, won, stopped }, today) {
   if (done.length < FOES.length) return { ...course, done };
   return { ...course, stage: stage + 1, done: [], day: stage + 1 === LAST ? today : null };
 }
+
+// 成功の続きの練習（follow.mjs）。段階は保存せず、練習の回から毎回計算する。FOLLOW_LAST をこえたら合格
+export const FOLLOW = "follow";
+export const FOLLOW_LAST = 3;
+export const followStage = (practices) => practices.reduce((stage, p) => (p.tactic === FOLLOW && p.stage === stage && p.result === "mate" ? stage + 1 : stage), 1);

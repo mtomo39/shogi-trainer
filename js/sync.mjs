@@ -5,7 +5,7 @@ import { checkItem } from "./store.mjs";
 
 const KEY = "shogi-trainer-sync"; // 合言葉が入る。記録とは別に置き、書き出しに入れない
 const CHARS = 500000; // 一度に送る文字数の目安
-const FORMAT = 3; // 読める記録の種類が増えたら上げる。前の版が飛ばした記録を受け取り直す
+const FORMAT = 4; // 読める記録の種類が増えたら上げる。前の版が飛ばした記録を受け取り直す
 const OLDEST = 1; // 前からある件の時刻。どの新しい変更にも負ける
 
 // known は件ごとの [変えた時刻, 指紋, 送ったか]。送ったかは false、返事がまだの "tried"、true のどれか。first は最初の送受信が終わるまで true

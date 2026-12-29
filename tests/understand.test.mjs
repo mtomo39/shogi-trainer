@@ -71,6 +71,27 @@ test("戦法は、練習の進み具合で決める", () => {
   assert.equal(get(state({ bogin: passed }), "bogin").status, "known");
   assert.equal(get(state({ bogin: { ...newCourse(), stage: 4 }, practices: [run({ stage: 7 })] }), "bogin").status, "back");
 });
+test("見分けは、新しい5問で決める", () => {
+  const get5 = (...rights) => get(state({ quizzes: rights.map((r, i) => quiz("switch", r, i + 1)) }), "switch");
+  assert.equal(get5().status, "unsure");
+  assert.deepEqual([get5(4).status, get5(3).status], ["known", "yet"]);
+  assert.deepEqual([get5(0, 4).status, get5(5, 3).status], ["known", "yet"]); // 新しいほうだけ見る
+  assert.equal(get5(3).count, 5);
+});
+test("続きは、段階3に勝ったら、わかった", () => {
+  const runs = (...list) => get(state({ practices: list.map(([stage, result], i) => ({ id: `f${i}`, tactic: "follow", startedAt: at(1), stage, result, stops: [] })) }), "follow").status;
+  assert.equal(runs(), "unsure");
+  assert.equal(runs([1, "mate"], [2, null]), "yet");
+  assert.equal(runs([1, "mate"], [2, "mate"], [3, "mate"]), "known");
+  assert.equal(get(state({ practices: [{ id: "f", tactic: "follow", startedAt: at(1), stage: 1, result: "mate", stops: [] }] }), "bogin").status, "unsure"); // 棒銀には数えない
+});
+test("見分けと続きは、棒銀に合格するまで「次はこれ」に出さず、合格したら棒銀のすぐあとに出す", () => {
+  const list = understand(state()).map((x) => ({ ...x, status: ["switch", "follow", "castle"].includes(x.id) ? "unsure" : "known" }));
+  const next = (bogin, l = list) => nextUp(state({ games: [landed()], bogin }), "2026-12-29", l)?.id;
+  assert.equal(next(newCourse()), "castle");
+  assert.equal(next(passed), "switch");
+  assert.equal(next(passed, list.map((x) => (x.id === "switch" ? { ...x, status: "known" } : x))), "follow");
+});
 test("次にやることは、戻る、順番の前、の順に選ぶ", () => {
   const list = (over) => ["safe", "take", "trade", "king", "mate", "bogin", "castle", "migi"].map((id) => ({ id, status: "known", ...over[id] }));
   const pick = (over, more) => nextUp(state({ games: [landed()], ...more }), "2026-12-29", list(over))?.id;

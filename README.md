@@ -9,6 +9,7 @@
 
 「戦法の練習」では、最初の1手から、棒銀か右四間飛車という攻め方を練習する。1手ずつ教わる段階から始まり、助けを減らしながら6段階で合格を目指す。
 合格するまでは、ふつうの対局でも序盤だけ「次の目標」が出る。
+「棒銀のその先」では、銀で攻め続けてよいかを5問で見分ける問題と、棒銀が成功した盤から相手の玉を詰ますまで指す練習（3段階）ができる。
 
 「過去の対局」では、終わった対局の振り返りと、戦法の練習で指した手を見返せる。
 
@@ -24,6 +25,8 @@ node --test                                  # 判定のテスト
 node tools/serve-noheaders.js . 8081         # http://localhost:8081/ で開く
 cd tools && npm install && node run-app-check.js   # Chrome で通しの確認
 node tools/run-tactic-sim.mjs bogin open 3   # bogin（棒銀）か migi（右四間飛車）。 戦法の案内どおりに指して決まるか（open / gold / solid）
+node tools/run-follow-sim.mjs 2              # 成功の続きの案内どおりに指して、レベル2の相手に勝てるか
+node tools/find-switch-shapes.mjs            # 「続けるか変えるか」の問題の形が条件に合うか。find を付けると、新しい形をさがす
 ```
 
 ### 記録の共有

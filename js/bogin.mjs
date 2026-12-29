@@ -1,6 +1,7 @@
 // 棒銀の中身。目標の形、相手の守り方、成功の決め方
 import { INTRO, lesson, OPENING, review } from "./bogin-story.mjs";
-import { BOGIN_PLAN_GAP } from "./config.mjs";
+import { BOGIN_PLAN_GAP, LOSS_MIN } from "./config.mjs";
+import { exchangeGain } from "./rules.mjs";
 import { at, DEFEND, guards, is } from "./tactic.mjs";
 
 // moves は、試す順に並べた手と、その手を指す理由。why は、目標だけを見せる段階で出す
@@ -30,10 +31,17 @@ const GOALS = {
     "P*2c": "持っている歩を、相手の陣地に打ちます。歩は1点なので、取られても損が小さい駒です。",
     "1e2d": "銀を2四へ進めます。次に、2三へ入るためです。",
     "3e2d": "銀を2四へ進めます。次に、2三へ入るためです。",
+    "2f1e": "銀を1五へ進めます。次に、2四へ出るためです。",
+    "2f3e": "銀を3五へ進めます。次に、2四へ出るためです。",
     "2e2d": "相手の歩に、歩をぶつけます。飛車と銀の前を、あけるためです。",
-    "P*2d": "持っている歩を2四に打ちます。次に、2三へ入るためです。",
-    "2f1e": "銀を1五へ進めます。次に、2四へ出るためです。" } },
+    "P*2d": "持っている歩を2四に打ちます。次に、2三へ入るためです。" } },
 };
+
+// 2六の銀が次に行っても、取られて損をしないマス。pos は先手番
+export const silverPaths = (pos) => ["1e", "3e"].filter((s) => {
+  const next = pos.clone(), move = pos.createMoveByUSI(`2f${s}`);
+  return move && next.doMove(move) && exchangeGain(next, s) < LOSS_MIN;
+});
 
 function nextGoal(pos) {
   const mine = (s, type) => is(pos, s, "black", type), foe = (s, type) => is(pos, s, "white", type);
@@ -41,6 +49,7 @@ function nextGoal(pos) {
   if (guards(pos, "2c").length === 0 && guards(pos, "2d").every((s) => s === "2c" && foe("2c", "pawn"))) return "rook";
   if (mine("6i", "gold")) return "gold";
   if (["3i", "3h", "2g"].some((s) => mine(s, "silver"))) return "silver";
+  if (mine("2f", "silver")) return silverPaths(pos).length > 0 ? "file2" : "file3";
   if (foe("3c", "bishop") || foe("3c", "silver")) return "file3";
   return "file2";
 }

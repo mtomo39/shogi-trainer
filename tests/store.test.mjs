@@ -209,6 +209,13 @@ test("練習の回は、戦法が付いていなくても、右四間飛車で�
   assert.equal(load({ tactic: "migi" })[0].tactic, "migi");
   assert.throws(() => load({ tactic: "toString" }), /回/);
 });
+test("成功の続きの回は、始まりの手数と3つの段階で読める。おかしいものは断る", () => {
+  const { state } = new Store(new FakeStorage());
+  const p = { id: "p", tactic: "follow", startedAt: "2026-12-29T00:00:00.000Z", stage: 3, from: 2, retry: false, moves: ["2g2f", "8c8d", "2f2e"], stops: [{ ply: 2, move: "2h3h" }], result: "mate" };
+  const load = (over) => parseImport(JSON.stringify({ ...state, practices: [{ ...p, ...over }] })).practices;
+  assert.deepEqual(load({}), [p]);
+  for (const bad of [{ stage: 4 }, { stage: 0 }, { from: 4 }, { from: -1 }, { from: 1 }, { from: undefined }, { result: "dragon" }]) assert.throws(() => load(bad), /回/, JSON.stringify(bad));
+});
 test("基礎練習の回を書き出して読み込め、ない記録は空として読む", () => {
   const quiz = { id: "q", startedAt: "2026-12-28T03:00:00.000Z", topic: "safe", count: 5, right: 4 };
   const file = (over) => JSON.stringify({ version: 1, games: [], drills: [], ...over });

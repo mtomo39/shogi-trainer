@@ -1,9 +1,9 @@
 // 指した手から、何がわかっているかを決め、次にやることを選ぶ。判定は保存せず、記録から毎回計算する
 import { BACK_FAILS, KNOWN_RATE, LEVEL_GAMES, SCENES_MAX, SCENES_MIN } from "./config.mjs";
-import { CHECK, COURSES, GOAL_ONLY, status as courseStatus } from "./course.mjs";
+import { CHECK, COURSES, FOLLOW, FOLLOW_LAST, followStage, GOAL_ONLY, status as courseStatus } from "./course.mjs";
 import { moments } from "./diagnose.mjs";
 
-// 習う順番。後ろに足していく。concepts は直し方（coach.mjs）
+// 習う順番。後ろに足していく。concepts は直し方（coach.mjs）。after の戦法に合格するまでは、次にやることに出さない
 export const TOPICS = [
   { id: "safe", name: "駒をただで取られない", scene: "駒を取られそうな場面", concepts: ["target", "land", "guard"] },
   { id: "take", name: "得して取れる駒を取る", scene: "得して取れる駒があった場面", concepts: ["take"] },
@@ -11,6 +11,8 @@ export const TOPICS = [
   { id: "king", name: "自分の玉の危険に気づく", concepts: ["king"] },
   { id: "mate", name: "相手の詰みを見つける", scene: "3手以内で詰ませられた場面", concepts: ["mate"] },
   { id: "bogin", name: "棒銀を決める" },
+  { id: "switch", name: "続けるか変えるかを見分ける", after: "bogin" },
+  { id: FOLLOW, name: "成功のあと、勝ちきる", after: "bogin" },
   { id: "castle", name: "玉を安全な所へ動かす", scene: "40手より長い対局", concepts: ["castle"] },
   { id: "migi", name: "右四間飛車を決める" },
 ];
@@ -53,6 +55,8 @@ export function understand(state) {
   return TOPICS.map((topic) => {
     const { id, concepts } = topic;
     if (Object.hasOwn(COURSES, id)) return { ...topic, status: judgeCourse(state, id), fails: [] };
+    if (id === FOLLOW) return { ...topic, status: followStage(state.practices) > FOLLOW_LAST ? "known" : state.practices.some((p) => p.tactic === FOLLOW) ? "yet" : "unsure", fails: [] };
+    if (id === "switch") return { ...topic, ...settle([], state.quizzes.filter((q) => q.topic === id)), fails: [] }; // 対局の場面からは決めない
     const fails = games.flatMap((game) => moments(game).fails.filter((f) => concepts.includes(f.id)).map((f) => ({ ...f, game })));
     const quizzes = state.quizzes.filter((q) => q.topic === id);
     if (id !== "king") return { ...topic, ...settle(games.map((g) => moments(g).scenes.filter((s) => s.id === id).map((s) => s.ok)), quizzes), fails, quizzed: quizzes.length > 0 && games.flatMap((g) => moments(g).scenes).filter((s) => s.id === id).length < SCENES_MIN };
@@ -66,7 +70,7 @@ export function understand(state) {
 export function nextUp(state, today, list = understand(state)) {
   const bogin = list.find((x) => x.id === "bogin");
   if (state.games.length === 0) return bogin.status === "unsure" ? bogin : null;
-  const left = list.filter((x) => x.status !== "known" && !(Object.hasOwn(COURSES, x.id) && courseStatus(state[x.id], today) === "wait"));
+  const left = list.filter((x) => x.status !== "known" && !(x.after && !state[x.after].passed) && !(Object.hasOwn(COURSES, x.id) && courseStatus(state[x.id], today) === "wait"));
   const order = [...left.filter((x) => x.status === "back"), ...left.filter((x) => x.status !== "back")];
   // 同じものが2回続いたら、その次を出す
   const done = [...state.games.map((g) => [g.startedAt, null]), ...state.quizzes.map((q) => [q.startedAt, q.topic]),

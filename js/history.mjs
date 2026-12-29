@@ -1,6 +1,6 @@
 // 過去の対局と戦法の練習を見返すための文と手順
 import { pickForReview } from "./blunder.mjs";
-import { CHECK, COURSES, WON } from "./course.mjs";
+import { CHECK, COURSES, FOLLOW, WON } from "./course.mjs";
 import { positionFrom } from "./rules.mjs";
 import { describe } from "./teach.mjs";
 
@@ -19,14 +19,16 @@ export const gameRow = ({ startedAt, result, level, drops }) => ({
 });
 
 export const practiceRow = ({ tactic = "bogin", startedAt, stage, result, stops }) => ({
-  title: line(day(startedAt), COURSES[tactic], stage === CHECK ? "確認" : `段階${stage}`, result === null ? "途中でやめた" : WON.includes(result) ? "成功" : "まだ成功していない"),
+  title: line(day(startedAt), tactic === FOLLOW ? "成功の続き" : COURSES[tactic], stage === CHECK ? "確認" : `段階${stage}`, result === null ? "途中でやめた"
+    : tactic === FOLLOW ? (result === "mate" ? "勝ち" : "まだ勝ちきっていない") : WON.includes(result) ? "成功" : "まだ成功していない"),
   note: count("止められた手", stops.length),
 });
 
 // 指した手を1手ずつ並べ、止められた手はその場面に挟む
-export function practiceSteps({ moves, stops }) {
+// from は、成功の続きの始まりの盤までの手数
+export function practiceSteps({ moves, stops, from = 0 }) {
   const steps = [];
-  for (let ply = 0; ply <= moves.length; ply++) {
+  for (let ply = from; ply <= moves.length; ply++) {
     const before = moves.slice(0, ply), pos = positionFrom(before), here = stops.filter((s) => s.ply === ply);
     for (const { move } of here) {
       steps.push({ moves: [...before, move], text: `${describe(pos, move)}\nこの手は止められました。`, marks: { [move.slice(2, 4)]: "missed" } });

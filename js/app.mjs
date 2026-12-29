@@ -3,9 +3,10 @@ import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
 import { BOGIN } from "./bogin.mjs";
-import { COURSES } from "./course.mjs";
+import { COURSES, FOLLOW, FOLLOW_LAST } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
+import { createFollow } from "./follow-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
 import { ensureIsolated } from "./isolate.mjs";
@@ -17,12 +18,13 @@ import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, playable, positionFrom } from "./rules.mjs";
 import { matesWithin } from "./score.mjs";
 import { createShare } from "./share.mjs";
+import { createSwitch, SWITCH } from "./switch-view.mjs";
 import { guide, SEARCH, tell } from "./tactic.mjs";
 import { createPractice } from "./tactic-view.mjs";
 import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
-import { changes, nextUp, understand } from "./understand.mjs";
+import { changes, nextUp, settle, understand } from "./understand.mjs";
 
 const TACTICS = [BOGIN, MIGI];
 const NO_ASSIST = { attacks: false, threatened: false };
@@ -138,8 +140,9 @@ const playButton = () => (store.state.current ? btn("続きから", () => game()
 // 判定の元にした回数。強くなったとは言わず、数えたものだけを伝える
 function evidence({ id, status, scene, ok, count, quizzed, often }) {
   if (Object.hasOwn(COURSES, id)) return status === "back" ? "合格のあとの確認で、失敗しました。" : "まだ合格していません。";
+  if (id === FOLLOW) return `${FOLLOW_LAST}段階のうち、今は段階${follow.stage()}です。`;
   if (often) return `最近の${LEVEL_GAMES}局のうち、${BACK_FAILS}局以上で見落としました。`;
-  if (id === "king") return `問題${count}問のうち、${ok}問できました。`;
+  if (id === "king" || id === SWITCH) return `問題${count}問のうち、${ok}問できました。`;
   return quizzed ? `対局の場面と問題を合わせて${count}回のうち、${ok}回できました。` : `${scene}が${count}回あり、${ok}回できました。`;
 }
 
@@ -177,8 +180,8 @@ function nextCard() {
   const x = nextUp(store.state, today());
   const card = (name, text, button) => h("div", { className: "card" }, h("b", {}, "次はこれ"), h("p", {}, h("strong", {}, name)), h("p", {}, text), button);
   if (!x) return card("1局指す", "指した手から、次に練習することを決めます。", playButton());
-  const i = TACTICS.findIndex((tactic) => tactic.id === x.id);
-  if (i >= 0) return card(x.name, x.status === "unsure" ? "1手目から練習します。" : evidence(x), btn("はじめる", lessons[i].begin, "main"));
+  const start = { [SWITCH]: beyond.quiz, [FOLLOW]: beyond.follow, ...Object.fromEntries(TACTICS.map(({ id }, i) => [id, { about: "1手目から練習します。", begin: lessons[i].begin }])) }[x.id];
+  if (start) return card(x.name, x.status === "unsure" ? start.about : evidence(x), btn("はじめる", start.begin, "main"));
   if (x.status !== "unsure") return card(x.name, evidence(x), btn("直し方を見る", () => coach(x.id), "main"));
   return makeQuiz(x.concepts[0], store.state.games, 1).length > 0
     ? card(x.name, "対局の場面が少なくて、まだ判断できません。問題で確かめます。", btn("問題で確かめる", () => practice(x.concepts[0], x.id), "main"))
@@ -293,21 +296,26 @@ function runQuiz(make, topic, kept) {
   }
 
   function done() {
-    const [top] = tally(found), before = understand(store.state);
-    if (kept) {
-      store.state.quizzes.push({ id: newId(), startedAt, topic, count: quizzes.length, right });
-      if (!save()) return;
-      share.run();
-    }
-    show("coach", h("h1", {}, `${quizzes.length}問のうち、${right}問を1回で正解`),
-      top ? h("div", { className: "card" }, h("b", {}, "先生の見立て"),
-        h("p", {}, top.n > 1 ? `わかっていないのは「${causeName(top)}」です。今日は${top.n}回、ここで間違えました。` : `間違いの原因は「${causeName(top)}」のようです。1回だけなので、まだはっきりしません。`),
-        canReach(top) ? btn(`${NAMES[top.type]}の動きを練習する`, () => practiceReach(top.type, topic), "main") : null)
-        : h("p", {}, "全部見えています。対局でも、指すたびに同じところを見ましょう。"),
-      youCard(() => coach(topic), before), nextCard(),
-      btn("もう一度", () => runQuiz(make, topic, kept)), btn("直し方へ", () => coach(topic)), btn("ホームへ", home));
+    const [top] = tally(found);
+    const detail = top ? h("div", { className: "card" }, h("b", {}, "先生の見立て"),
+      h("p", {}, top.n > 1 ? `わかっていないのは「${causeName(top)}」です。今日は${top.n}回、ここで間違えました。` : `間違いの原因は「${causeName(top)}」のようです。1回だけなので、まだはっきりしません。`),
+      canReach(top) ? btn(`${NAMES[top.type]}の動きを練習する`, () => practiceReach(top.type, topic), "main") : null)
+      : h("p", {}, "全部見えています。対局でも、指すたびに同じところを見ましょう。");
+    quizDone({ startedAt, topic, count: quizzes.length, right }, () => coach(topic),
+      [btn("もう一度", () => runQuiz(make, topic, kept)), btn("直し方へ", () => coach(topic))], { detail, kept });
   }
   ask(0);
+}
+
+// 問題の終わり。結果を残し、判定がどう変わったかと、次にやることを出す。back は証拠の手から戻る先、kept が false なら残さない
+function quizDone(quiz, back, rest, { detail = null, kept = true } = {}) {
+  const before = understand(store.state);
+  if (kept) {
+    store.state.quizzes.push({ id: newId(), ...quiz });
+    if (!save()) return;
+    share.run();
+  }
+  show("coach", h("h1", {}, `${quiz.count}問のうち、${quiz.right}問を1回で正解`), detail, youCard(back, before), nextCard(), ...rest, btn("ホームへ", home));
 }
 
 // ---- ホーム ----
@@ -329,7 +337,7 @@ function drawHome() {
   const pending = state.games.find((g) => g.drops === null);
   const count = todaysDrills(state.drills, today()).length;
   const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => importFile(file) });
-  const cards = (passed) => { const list = lessons.filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
+  const cards = (passed) => { const list = [...lessons, beyond].filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
   const you = youCard(home);
   show("home",
     h("h1", {}, "将棋トレーナー"),
@@ -748,8 +756,19 @@ function problem(queue, index) {
 // ---- 戦法の練習 ----
 
 const practiceUi = { h, btn, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
-  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run() };
+  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves) => follow.from(moves) };
 const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
+const follow = createFollow(practiceUi);
+
+// 棒銀を覚えたあとの2つ。合格の前でも、自分で選んで練習できる
+const beyond = {
+  quiz: { about: "銀で攻め続けるか、攻め方を変えるか。5問で見分けます。", begin: createSwitch(practiceUi).begin },
+  follow: { about: "棒銀が成功した盤から、相手の玉を詰ますまで指します。", begin: follow.begin },
+  passed: () => follow.passed() && settle([], store.state.quizzes.filter((q) => q.topic === SWITCH)).status === "known",
+  card: () => h("div", { className: "card" }, h("b", {}, "棒銀のその先"),
+    h("p", {}, beyond.quiz.about), btn("続けるか変えるかを見分ける", beyond.quiz.begin),
+    h("p", {}, `${beyond.follow.about}${follow.passed() ? "合格しています。" : `今は段階${follow.stage()} / ${FOLLOW_LAST}です。`}`), btn("成功の続きを指す", beyond.follow.begin)),
+};
 
 const share = createShare({ h, btn, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
 
