@@ -172,7 +172,7 @@ function poseQuiz(t, quiz, { talk = "", onSolved, onReveal, onCause = () => 1 })
   function choose(pos, marks, fixed, buttons) {
     const picked = new Set();
     const draw = () => t.show({ pos, canMove: false, assist: NO_ASSIST, onTap: tap,
-      marks: { ...marks, ...Object.fromEntries([...picked].map((p) => [p, "pick"])) } });
+      marks: { ...marks, ...Object.fromEntries([...picked].map((p) => [p, "chosen"])) } });
     function tap(s) {
       if (s === fixed) return;
       if (!picked.delete(s)) picked.add(s);
@@ -186,7 +186,7 @@ function poseQuiz(t, quiz, { talk = "", onSolved, onReveal, onCause = () => 1 })
     const { from } = quiz;
     t.say(quiz.ask, retry ? "もう一度、全部さわって答え合わせ" : "全部さわって、答え合わせ");
     t.talk(talk);
-    choose(quiz.pos, from ? { [from]: "sel" } : {}, from, (picked) => [btn("答え合わせ", () => judge(picked()), "main")]);
+    choose(quiz.pos, from ? { [from]: "asked" } : {}, from, (picked) => [btn("答え合わせ", () => judge(picked()), "main")]);
   }
 
   function judge(picked) {
@@ -220,7 +220,7 @@ function poseQuiz(t, quiz, { talk = "", onSolved, onReveal, onCause = () => 1 })
 function showAnswer(t, { pos, from, reach, answers, why }, title, note, ...buttons) {
   t.say(title, "緑が答えです");
   t.talk(note + (reach ? "緑のマスが、動けるマスの全部です。" : answers.map(why).join("\n")));
-  t.show({ pos, canMove: false, assist: NO_ASSIST, marks: { ...(from && { [from]: "sel" }), ...Object.fromEntries(answers.map((s) => [s, "hit"])) } });
+  t.show({ pos, canMove: false, assist: NO_ASSIST, marks: { ...(from && { [from]: "asked" }), ...Object.fromEntries(answers.map((s) => [s, "hit"])) } });
   t.buttons(...buttons);
 }
 

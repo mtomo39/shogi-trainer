@@ -1,4 +1,5 @@
 import { attackedSquares, legalMoves, threatenedPieces } from "./rules.mjs";
+import { clack } from "./sound.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 
 const NAMES = { pawn: "歩", lance: "香", knight: "桂", silver: "銀", gold: "金", bishop: "角", rook: "飛", king: "玉",
@@ -49,6 +50,14 @@ function button(className, text, label) {
   el.textContent = text;
   el.setAttribute("aria-label", label);
   return el;
+}
+
+// 前に見せた盤から、ちょうど1手進んだか
+function isNextMove(before, { pos, lastMove }) {
+  const move = lastMove && before?.pos.createMoveByUSI(lastMove);
+  if (!move) return false;
+  const next = before.pos.clone();
+  return next.doMove(move) && next.getSFEN(1) === pos.getSFEN(1);
 }
 
 // 盤と持ち駒を描き、指す手を選ばせる。手が決まると onPick(usi)、取り消しで onPick(null)
@@ -143,7 +152,7 @@ export function createBoard(root, onPick) {
       cell.dataset.sq = usi;
       cell.disabled = !canMove && !view.onTap;
       cell.onclick = () => (view.onTap ? view.onTap(usi) : tapSquare(usi));
-      if (view.onTap) cell.setAttribute("aria-pressed", view.marks?.[usi] === "pick");
+      if (view.onTap) cell.setAttribute("aria-pressed", view.marks?.[usi] === "chosen");
       el.append(cell);
     }
     if (view.arrow && lastMove && lastMove[1] !== "*") el.append(arrow(lastMove));
@@ -176,6 +185,7 @@ export function createBoard(root, onPick) {
 
   return {
     show(next) {
+      if (isNextMove(view, next)) clack();
       view = next;
       legal = view.canMove ? legalMoves(view.pos) : [];
       clear();

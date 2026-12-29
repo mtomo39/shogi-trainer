@@ -77,6 +77,44 @@ check("盤: 駒を選ぶと行き先が出る", async ({ context, url }) => {
   await tap(page, sq("7f"));
   assert.deepEqual(await list(page, ".to"), ["7f"]);
 });
+check("盤: 指す駒、動かす先、自分が選んだものは、色が違う", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, course({ words: ["bogin", "square", "file2"] }));
+  await button(page, "棒銀を練習する");
+  await button(page, "始める");
+  for (;;) { // 説明を読み終えるまで
+    const next = await page.waitForFunction(() => ["次へ", "わかった", "指してみる"].find((t) => [...document.querySelectorAll("button")].some((b) => b.textContent === t))
+      ?? (document.querySelector(".cell.asked") && "done"), { timeout: 20000 }).then((v) => v.jsonValue());
+    if (next === "done") break;
+    await button(page, next);
+  }
+  const [from] = await list(page, ".cell.asked"), [to] = await list(page, ".cell.hit");
+  const color = (s) => page.$eval(sq(s), (e) => getComputedStyle(e).backgroundColor);
+  const shot = (n) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/mark${n}.png` });
+  const seen = [await color(from), await color(to)];
+  await shot(1);
+  await tap(page, sq(from));
+  seen.push(await color(from));
+  assert.equal(await color(to), seen[1]);
+  await shot(2);
+  await tap(page, sq(to));
+  assert.equal(await color(to), seen[2]);
+  await shot(3);
+  assert.equal(new Set(seen).size, 3);
+  await fits(page);
+});
+check("盤: 1手進むたびに、駒の音が1回出る", async ({ context, url }) => {
+  const page = await startGame(context, url);
+  await page.evaluate(() => { window.sounds = 0; const { start } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...a) { window.sounds++; return start.apply(this, a); }; });
+  const click = (s) => page.click(s); // 本物のクリックでないと、音を使えるようにならない
+  await click(sq("7g"));
+  await click(sq("7f"));
+  assert.equal(await page.evaluate(() => window.sounds), 0);
+  await click(".bar .main");
+  await see(page, "3手目・あなたの番", 20000);
+  assert.equal(await page.evaluate(() => window.sounds), 2);
+});
 check("盤: 相手の駒は選べない", async ({ context, url }) => {
   const page = await startGame(context, url);
   await tap(page, sq("3c"));
@@ -246,7 +284,7 @@ check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ co
   await fits(page);
   await tap(page, sq("9e"));
   await tap(page, sq("9e")); // さわり直すと消える
-  assert.deepEqual(await list(page, ".pick"), []);
+  assert.deepEqual(await list(page, ".chosen"), []);
   // 角のききを見落とす人として答える
   const slip = async () => {
     await button(page, "答え合わせ");
