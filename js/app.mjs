@@ -810,3 +810,4 @@ fit();
 
 if (ensureIsolated(giveUp)) start();
 else app.replaceChildren(h("p", { role: "status" }, "準備中…"));
+localStorage.clear();
