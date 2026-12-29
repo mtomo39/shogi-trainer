@@ -9,7 +9,6 @@ import { browserFactory, Engine } from "./engine.mjs";
 import { createFollow } from "./follow-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
-import { ensureIsolated } from "./isolate.mjs";
 import { CONCEPTS, makeQuiz, makeReach } from "./coach.mjs";
 import { diagnose } from "./diagnose.mjs";
 import { judgeLevel, LEVEL_MAX } from "./level.mjs";
@@ -796,9 +795,6 @@ function start() {
   home();
 }
 
-const giveUp = () => app.replaceChildren(h("h1", {}, "この端末では動かせません"),
-  h("p", {}, "エンジンに必要な機能が使えません。"), h("a", { href: "check.html" }, "くわしく調べる"));
-
 // ホーム画面から開くと、iOS 26 では時計の帯がページに重なる。帯の高さ（env）は0と返る不具合の報告があるので、決めた高さを空ける
 const TOP = navigator.standalone || matchMedia("(display-mode: standalone)").matches ? 32 : 0;
 document.body.style.paddingTop = `${TOP}px`;
@@ -808,5 +804,4 @@ const fit = () => { app.style.zoom = innerWidth >= 700 ? Math.max(1, Math.min(in
 addEventListener("resize", fit);
 fit();
 
-if (ensureIsolated(giveUp)) start();
-else app.replaceChildren(h("p", { role: "status" }, "準備中…"));
+start();

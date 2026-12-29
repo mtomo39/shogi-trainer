@@ -509,6 +509,25 @@ check("起動: 初めて開いても必ず始まる", async ({ browser, url }) =
 });
 
 // 設定が付く前の古いページをブラウザが控えから復元し、更新を重ねると止まることがあった
+check("起動: 初めて開いたときは、読み直しが終わるまでアプリの部品を読み込まない", async ({ context, url }) => {
+  const page = await context.newPage(), asked = [];
+  const proxy = http.createServer(async (req, res) => {
+    asked.push(req.url);
+    const from = await fetch(new URL(req.url, url));
+    res.writeHead(from.status, { "content-type": from.headers.get("content-type") }).end(Buffer.from(await from.arrayBuffer()));
+  });
+  await new Promise((r) => proxy.listen(0, r));
+  try {
+    const { pathname } = new URL(url);
+    await page.goto(`http://localhost:${proxy.address().port}${pathname}`).catch(() => {}); // 読み直しで取り消されることがある
+    await ready(page);
+    const app = asked.findIndex((u) => u.endsWith("/js/app.mjs"));
+    assert.ok(app > asked.indexOf(pathname, 1), asked.slice(0, 12).join());
+  } finally {
+    proxy.close();
+    proxy.closeAllConnections();
+  }
+});
 check("起動: 何度更新しても始まる", async ({ browser, url }) => {
   await Promise.all([0, 1, 2, 3].map(async () => {
     for (let i = 0; i < 4; i++) {
