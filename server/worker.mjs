@@ -1,4 +1,4 @@
-// 記録を受け取り、ほかの端末で変わった分を返す。消す窓口は作らない
+// 記録を受け取り、ほかの端末で変わった分を返す（POST /sync）。別の鍵で読むだけの入口もある（GET /read?since=番号）。消す窓口は作らない
 const KINDS = ["game", "drill", "bogin", "practice", "cause", "quiz"];
 const ITEMS = 50; // 一度に送る件と受け取る件の上限
 const BODY_MAX = 200000; // 1件の文字数の上限
@@ -41,17 +41,25 @@ export default {
   async fetch(request, env) {
     const cors = { "access-control-allow-origin": env.ORIGIN, vary: "origin", "cache-control": "no-store" };
     const reply = (status, body = {}) => Response.json(body, { status, headers: cors });
-    if (request.headers.get("origin") !== env.ORIGIN) return new Response(null, { status: 403 });
+    const { pathname, searchParams } = new URL(request.url);
+    const reading = request.method === "GET" && pathname === "/read"; // ブラウザの外から読むので、origin は付かない
+    if (!reading && request.headers.get("origin") !== env.ORIGIN) return new Response(null, { status: 403 });
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...cors, "access-control-allow-methods": "POST",
         "access-control-allow-headers": "authorization, content-type", "access-control-max-age": "86400" } });
     }
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/sync") return reply(404);
+    if (!reading && (request.method !== "POST" || pathname !== "/sync")) return reply(404);
     try {
       const { success } = await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "unknown" });
       if (!success) return reply(429);
-      if (!(env.APP_CODE?.length >= CODE_MIN)) return reply(500); // 登録し忘れたまま、誰でも入れる形にしない
-      if (!await same(request.headers.get("authorization") ?? "", `Bearer ${env.APP_CODE}`)) return reply(401);
+      const key = reading ? env.READ_KEY : env.APP_CODE;
+      if (!(key?.length >= CODE_MIN)) return reply(500); // 登録し忘れたまま、誰でも入れる形にしない
+      if (reading && await same(key, env.APP_CODE)) return reply(500); // 読むだけの鍵で書けてしまう登録を断る
+      if (!await same(request.headers.get("authorization") ?? "", `Bearer ${key}`)) return reply(401);
+      if (reading) {
+        const since = Number(searchParams.get("since") ?? 0);
+        return Number.isSafeInteger(since) && since >= 0 ? reply(200, await exchange(env.DB, { since, items: [] })) : reply(400);
+      }
       if (Number(request.headers.get("content-length")) > REQUEST_MAX) return reply(413);
       const body = await request.json().catch(() => null);
       if (!Number.isSafeInteger(body?.since) || body.since < 0 || !Array.isArray(body.items) || body.items.length > ITEMS) return reply(400);

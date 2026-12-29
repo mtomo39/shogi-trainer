@@ -36,7 +36,7 @@ node tools/find-switch-shapes.mjs            # 「続けるか変えるか」の
 
 ### 記録の共有
 
-`server/` は、記録を受け取って別の端末に渡す Cloudflare Worker（データベースは D1）。合言葉は Worker の秘密の設定 `APP_CODE` に英数字16文字以上で登録し、このリポジトリには書かない。
+`server/` は、記録を受け取って別の端末に渡す Cloudflare Worker（データベースは D1）。合言葉は Worker の秘密の設定 `APP_CODE` に英数字16文字以上で登録し、このリポジトリには書かない。改良のために記録を読むだけの入口 `/read` は、合言葉とは別の鍵 `READ_KEY` で開き、書き込みはできない。
 入口は `server/entry/`（Cloudflare Pages）で、`js/config.mjs` の `SYNC_URL` がそのアドレス。手元の画面確認では、本物のかわりに手元で動かした受付を使う。
 
 調整する値は `js/config.mjs` にまとめてある。

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.mjs";
-import { CODE, fakeEnv } from "./d1.mjs";
+import { CODE, READ, fakeEnv } from "./d1.mjs";
 
 const call = (env, body, { code = CODE, origin = env.ORIGIN, method = "POST", path = "/sync" } = {}) =>
   worker.fetch(new Request(`https://records.example${path}`, { method, headers: { origin, authorization: `Bearer ${code}`, "content-type": "application/json" },
@@ -92,4 +92,32 @@ test("同じ時刻で断られた件の答えには、先に入ったほうが�
   const env = fakeEnv();
   await sync(env, [item("a", 5, { v: 1 })]);
   assert.deepEqual((await sync(env, [item("a", 5, { v: 2 })])).items, [item("a", 5, { v: 1 })]);
+});
+
+// ブラウザではないので origin は付かない
+const read = (env, { key = READ, since = "", method = "GET", body } = {}) =>
+  worker.fetch(new Request(`https://records.example/read${since === "" ? "" : `?since=${since}`}`, { method, body, headers: { authorization: `Bearer ${key}` } }), env);
+test("読むだけの鍵で、記録を50件ずつ順に読める。読んでも記録は変わらない", async () => {
+  const env = fakeEnv();
+  for (const n of [0, 30]) await sync(env, Array.from({ length: 30 }, (_, k) => item(`g${n + k}`)));
+  const before = await sync(env);
+  const first = await (await read(env)).json(), second = await (await read(env, { since: first.cursor })).json();
+  assert.deepEqual([first.items.length, first.more, second.items.length, second.more], [50, true, 10, false]);
+  assert.equal(new Set([...first.items, ...second.items].map((x) => x.id)).size, 60);
+  assert.deepEqual((await sync(env)).items, before.items);
+});
+test("読む入口は、鍵なし、ちがう鍵、合言葉では開かない。鍵が登録されていなければ、だれも入れない", async () => {
+  const env = fakeEnv(), status = async (...args) => (await read(...args)).status;
+  assert.equal(await status(env), 200);
+  for (const key of ["", "read-key-0123456780", CODE]) assert.equal(await status(env, { key }), 401);
+  for (const READ_KEY of [undefined, "", "short"]) assert.equal(await status(fakeEnv({ READ_KEY }), { key: READ_KEY ?? "undefined" }), 500);
+  assert.equal(await status(fakeEnv({ READ_KEY: CODE }), { key: CODE }), 500); // 合言葉と同じものを登録しても開かない
+  assert.equal(await status(fakeEnv({ LIMIT: { limit: async () => ({ success: false }) } })), 429);
+  for (const since of ["-1", "1.5", "abc"]) assert.equal(await status(env, { since }), 400);
+});
+test("読むだけの鍵では書けない", async () => {
+  const env = fakeEnv(), body = { since: 0, items: [item("a")] };
+  assert.equal((await call(env, body, { code: READ })).status, 401);
+  assert.notEqual((await read(env, { method: "POST", body: JSON.stringify(body) })).status, 200);
+  assert.deepEqual((await sync(env)).items, []);
 });

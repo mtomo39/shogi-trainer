@@ -6,7 +6,7 @@ workers_dev = false # アカウントの名前が入るアドレスは使わな�
 [vars]
 ORIGIN = "https://mtomo39.github.io"
 
-# 合言葉 APP_CODE は、wrangler secret put で登録する。ここには書かない
+# 合言葉 APP_CODE と、読むだけの鍵 READ_KEY は、秘密の設定として登録する。ここには書かない
 
 [[ratelimits]]
 name = "LIMIT"

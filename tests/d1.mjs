@@ -26,4 +26,5 @@ export function fakeD1() {
 }
 
 export const CODE = "test-code-0123456789";
-export const fakeEnv = (over = {}) => ({ DB: fakeD1(), LIMIT: { limit: async () => ({ success: true }) }, APP_CODE: CODE, ORIGIN: "https://app.example", ...over });
+export const READ = "read-key-0123456789";
+export const fakeEnv = (over = {}) => ({ DB: fakeD1(), LIMIT: { limit: async () => ({ success: true }) }, APP_CODE: CODE, READ_KEY: READ, ORIGIN: "https://app.example", ...over });
