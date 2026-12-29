@@ -1,16 +1,17 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { achieved, findStop, foeMove, GOALS, guide, makePlan, nextGoal, SEARCH, tell, threats, WORDS, wordsIn } from "../js/bogin.mjs";
-import { INTRO, lesson, OPENING, review } from "../js/bogin-story.mjs";
+import { BOGIN } from "../js/bogin.mjs";
+import { achieved, findStop, foeMove, guide, makePlan, nextGoal, SEARCH, tell, threats, WORDS, wordsIn } from "../js/tactic.mjs";
 import { Engine } from "../js/engine.mjs";
 import { describe } from "../js/teach.mjs";
 import { balance, positionFrom } from "../js/rules.mjs";
 
 const real = new Engine(createRequire(import.meta.url)("../engine/yaneuraou.k-p.js"));
 after(() => real.dispose());
+const { goals: GOALS, INTRO, lesson, OPENING, review } = BOGIN;
 const split = (text) => text.split(" ").filter(Boolean);
-const goal = (text) => nextGoal(positionFrom(split(text)));
+const goal = (text) => nextGoal(BOGIN, positionFrom(split(text)));
 
 test("目標は、盤だけから上の順に決まる", () => {
   assert.equal(goal(""), "pawn");
@@ -34,19 +35,19 @@ test("王手されたら先に受け、玉のマスを示す", () => {
 });
 test("飛車が成って残れば成功", () => {
   const m = split("2g2f 8c8d 2f2e 7c7d 2e2d 2c2d 2h2d 1c1d 2d2c+ 8d8e");
-  assert.equal(achieved(m, "open"), "dragon");
-  assert.equal(achieved(m.slice(0, 8), "open"), null);
+  assert.equal(achieved(BOGIN, m, "open"), "dragon");
+  assert.equal(achieved(BOGIN, m.slice(0, 8), "open"), null);
 });
 test("駒を3点以上得したら成功。取り返される形なら、まだ決めない", () => {
   const m = split("7g7f 3c3d 2g2f 4a3b 8h2b+");
-  assert.equal(achieved([...m, "8c8d", "2b8h", "8d8e"], "gold"), "gain"); // 角を取って、馬を引いた
-  assert.equal(achieved([...m, "3a2b"], "gold"), null);
+  assert.equal(achieved(BOGIN, [...m, "8c8d", "2b8h", "8d8e"], "gold"), "gain"); // 角を取って、馬を引いた
+  assert.equal(achieved(BOGIN, [...m, "3a2b"], "gold"), null);
 });
 test("3筋の攻めは、正しく守る相手のときだけ成功にする", () => {
   const m = split("2g2f 3c3d 2f2e 2b3c 6i7h 3a2b 3i3h 4a3b 3h2g 8c8d 2g2f 5c5d 3g3f 7a6b 3f3e 7c7d 3e3d 3c4b");
-  assert.equal(achieved(m, "solid"), "file3");
-  assert.equal(achieved(m, "gold"), null);
-  assert.equal(achieved(m.slice(0, 14), "solid"), null);
+  assert.equal(achieved(BOGIN, m, "solid"), "file3");
+  assert.equal(achieved(BOGIN, m, "gold"), null);
+  assert.equal(achieved(BOGIN, m.slice(0, 14), "solid"), null);
 });
 test("駒の点数の差は、初期局面で0、取った駒は2倍で動く", () => {
   assert.equal(balance(positionFrom([])), 0);
@@ -61,34 +62,34 @@ test("目標の名前と説明に、英字や空の値が出ない", () => {
 
 const line = (usi, cp) => ({ score: { cp }, pv: usi ? [usi] : [] });
 test("金だけの相手は、2手目に3二金を指す", () => {
-  assert.equal(foeMove(split("2g2f 8c8d 2f2e"), "gold", makePlan("gold"), [line("3c3d", 50)]), "4a3b");
+  assert.equal(foeMove(BOGIN, split("2g2f 8c8d 2f2e"), "gold", makePlan(BOGIN, "gold"), [line("3c3d", 50)]), "4a3b");
 });
 test("駒を取られた直後は、決めた手より最善手", () => {
   const m = split("2g2f 8c8d 2f2e 4a3b 2e2d 2c2d 2h2d");
-  assert.equal(foeMove(m, "gold", makePlan("gold"), [line("P*2c", 80)]), "P*2c");
+  assert.equal(foeMove(BOGIN, m, "gold", makePlan(BOGIN, "gold"), [line("P*2c", 80)]), "P*2c");
 });
 test("王手された時と、駒が四段目に来た時も、決めた手を使わない", () => {
-  assert.equal(foeMove(split("7g7f 3c3d 8h4d"), "gold", makePlan("gold"), [line("2b4d", 800)]), "2b4d");
-  assert.equal(foeMove(split("2g2f 8c8d 2f2e 4a3b 2e2d"), "gold", makePlan("gold"), [line("2c2d", 80)]), "2c2d");
+  assert.equal(foeMove(BOGIN, split("7g7f 3c3d 8h4d"), "gold", makePlan(BOGIN, "gold"), [line("2b4d", 800)]), "2b4d");
+  assert.equal(foeMove(BOGIN, split("2g2f 8c8d 2f2e 4a3b 2e2d"), "gold", makePlan(BOGIN, "gold"), [line("2c2d", 80)]), "2c2d");
 });
 test("指さない手は避ける。それしか候補になければ、最善手を指す", () => {
   const m = split("2g2f 8c8d 2f2e 7c7d 2e2d 2c2d 2h2d");
-  assert.equal(foeMove(m, "open", makePlan("open"), [line("P*2c", 90), line("4a3b", 10)]), "P*2c");
-  assert.equal(foeMove(m, "open", makePlan("open"), [line("P*2c", 90), line("8d8e", -200)]), "8d8e");
+  assert.equal(foeMove(BOGIN, m, "open", makePlan(BOGIN, "open"), [line("P*2c", 90), line("4a3b", 10)]), "P*2c");
+  assert.equal(foeMove(BOGIN, m, "open", makePlan(BOGIN, "open"), [line("P*2c", 90), line("8d8e", -200)]), "8d8e");
 });
 test("正しく守る相手は、決めた手が250点以上悪ければ最善手", () => {
-  const at = (gap) => foeMove(["2g2f"], "solid", makePlan("solid"), [line("8c8d", 0), line("3c3d", -gap)]);
+  const at = (gap) => foeMove(BOGIN, ["2g2f"], "solid", makePlan(BOGIN, "solid"), [line("8c8d", 0), line("3c3d", -gap)]);
   assert.equal(at(249), "3c3d");
   assert.equal(at(250), "8c8d");
 });
 test("決めた手の順番は、遅らせてはいけない手を動かさずに入れ替える", () => {
   const low = () => 0;
   const falling = () => { let n = 1; return () => (n -= 0.05); };
-  assert.deepEqual(makePlan("gold", low), makePlan("gold", falling()));
-  assert.equal(makePlan("open", falling())[0], "8c8d");
-  assert.notDeepEqual(makePlan("open", low), makePlan("open", falling()));
-  assert.deepEqual(makePlan("solid", low).slice(0, 5), split("3c3d 2b3c 3a2b 4a3b 8c8d"));
-  assert.equal(new Set(makePlan("solid", low)).size, 10);
+  assert.deepEqual(makePlan(BOGIN, "gold", low), makePlan(BOGIN, "gold", falling()));
+  assert.equal(makePlan(BOGIN, "open", falling())[0], "8c8d");
+  assert.notDeepEqual(makePlan(BOGIN, "open", low), makePlan(BOGIN, "open", falling()));
+  assert.deepEqual(makePlan(BOGIN, "solid", low).slice(0, 5), split("3c3d 2b3c 3a2b 4a3b 8c8d"));
+  assert.equal(new Set(makePlan(BOGIN, "solid", low)).size, 10);
 });
 
 test("角をただで捨てると止まり、答えは3三", async () => {
@@ -113,22 +114,22 @@ test("案内する手が止める手なら、最善手に替えて先に守る",
   const m = split("2g2f 3c3d 2f2e 2b3c 6i7h 3a2b 3i3h 4a3b 3h2g 8c8d 2g2f 5c5d");
   const calm = { search: async () => ({ lines: [line("", 0)] }) };
   const mate = { search: async (moves) => ({ lines: [moves.at(-1) === "3g3f" ? { score: { mate: 1, win: true }, pv: [] } : line("", 0)] }) };
-  assert.deepEqual(await guide(m, [line("5i6h", 20)], calm), { goal: "file3", move: "3g3f" });
-  assert.deepEqual(await guide(m, [line("5i6h", 20)], mate), { goal: "defend", move: "5i6h" });
+  assert.deepEqual(await guide(BOGIN, m, [line("5i6h", 20)], calm), { goal: "file3", move: "3g3f" });
+  assert.deepEqual(await guide(BOGIN, m, [line("5i6h", 20)], mate), { goal: "defend", move: "5i6h" });
 });
 test("先に守るときは、エンジンの最善手を案内する", async () => {
   const m = split("2g2f 8c8d 2f2e 8d8e 3i3h 8e8f");
-  assert.deepEqual(await guide(m, [line("8g8f", 0)], null), { goal: "defend", move: "8g8f" });
+  assert.deepEqual(await guide(BOGIN, m, [line("8g8f", 0)], null), { goal: "defend", move: "8g8f" });
 });
 test("大きく悪くなる手は、駒損が見えなくても案内しない", async () => {
   const m = split("2g2f 3c3d 2f2e 2b3c 6i7h 3a2b 3i3h 4a3b 3h2g 8c8d 2g2f 5c5d");
   const after = (cp) => ({ search: async (moves) => ({ lines: [line("", moves.at(-1) === "3g3f" ? cp : 0)] }) });
-  assert.equal((await guide(m, [line("5i6h", 100)], after(199))).move, "3g3f");
-  assert.equal((await guide(m, [line("5i6h", 100)], after(200))).move, "5i6h");
+  assert.equal((await guide(BOGIN, m, [line("5i6h", 100)], after(199))).move, "3g3f");
+  assert.equal((await guide(BOGIN, m, [line("5i6h", 100)], after(200))).move, "5i6h");
 });
 test("どの相手も、飛車を横へ動かさない", () => {
   for (const foe of ["open", "gold", "solid"]) {
-    assert.equal(foeMove(split("2g2f 8c8d 2f2e 8d8e 2e2d"), foe, [], [line("8b2b", 50), line("8b8d", 10)]), "8b8d", foe);
+    assert.equal(foeMove(BOGIN, split("2g2f 8c8d 2f2e 8d8e 2e2d"), foe, [], [line("8b2b", 50), line("8b8d", 10)]), "8b8d", foe);
   }
 });
 
@@ -154,12 +155,12 @@ test("言葉の説明も、目標の説明と指す手も、4行に収まる", (
 });
 test("守るより得な手をすすめるときは、守ると言わない", () => {
   const m = positionFrom(split("2g2f 8c8d 2f2e 4a3b 6i7h 8d8e 3i3h 7a6b 3h2g 5c5d 2g2f 6a5b 2e2d 2c2d 2f1e 5a4b 1e2d 8e8f 8g8f P*8e P*2c 8e8f P*8d 6b5c"));
-  assert.deepEqual(tell(m, "defend", "2c2b+"), { name: "駒を取る", why: "相手の角を取れます。守るより、こちらが得です。", squares: ["2b"] });
+  assert.deepEqual(tell(BOGIN, m, "defend", "2c2b+"), { name: "駒を取る", why: "相手の角を取れます。守るより、こちらが得です。", squares: ["2b"] });
   const risky = positionFrom(split("2g2f 3c3d 7g7f 2b8h+"));
-  assert.match(tell(risky, "defend", "9g9f").why, /今は、もっとよい手があります/);
+  assert.match(tell(BOGIN, risky, "defend", "9g9f").why, /今は、もっとよい手があります/);
 });
 test("先に守る理由を、盤に合わせて言う", () => {
-  const say = (text, goal = "defend") => tell(positionFrom(split(text)), goal);
+  const say = (text, goal = "defend") => tell(BOGIN, positionFrom(split(text)), goal);
   assert.deepEqual(say("7g7f 3c3d 5g5f 2b8h+ 7i8h B*7g"), { name: "先に守る", why: "王手されています。玉を助けます。", squares: ["5i"] });
   assert.match(say("2g2f 8c8d 2f2e 8d8e 3i3h 8e8f").why, /8筋に、相手の歩が来ています/);
   assert.match(say("2g2f 3c3d 7g7f 2b8h+").why, /取られそうです/);

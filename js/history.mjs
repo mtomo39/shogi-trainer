@@ -1,11 +1,10 @@
 // 過去の対局と棒銀練習を見返すための文と手順
 import { pickForReview } from "./blunder.mjs";
-import { CHECK } from "./course.mjs";
+import { CHECK, WON } from "./course.mjs";
 import { positionFrom } from "./rules.mjs";
 import { describe } from "./teach.mjs";
 
 const RESULTS = { win: "勝ち", lose: "負け", draw: "引き分け" };
-const WON = ["dragon", "gain", "file3", "mate"];
 
 function day(startedAt) {
   const d = new Date(startedAt);

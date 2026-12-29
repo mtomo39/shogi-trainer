@@ -1,11 +1,10 @@
 // 棒銀練習の、盤を見ながら読む説明。1画面は4行（1行25字）まで。marks は hit=緑、missed=赤、pick=青
-import { FILE, paint, wall, ZONE } from "./bogin.mjs";
+import { at, FILE, guards, mine, paint, ZONE } from "./tactic.mjs";
 import { balance, positionFrom } from "./rules.mjs";
-import { captures, points } from "./teach.mjs";
-import { Square } from "../vendor/tsshogi/square.mjs";
+import { praise } from "./tactic-story.mjs";
 
-const at = (pos, s) => pos.board.at(Square.newByUSI(s));
-const mine = (pos, types) => pos.board.listSquaresByColor("black").filter((s) => types.includes(pos.board.at(s).type)).map((s) => s.usi);
+// 飛車の前（2三と2四）を守る相手の駒
+const wall = (pos) => [...new Set([...guards(pos, "2c"), ...guards(pos, "2d")])];
 const attackers = (pos) => mine(pos, ["rook", "dragon", "silver"]).filter((s) => s !== "7i"); // 左の銀は攻めに使わない
 
 const READY = "2g2f 8c8d 2f2e 4a3b 6i7h 8d8e 3i3h 7a6b 3h2g 5c5d 2g2f 6a5b".split(" "); // 銀が2六まで出た形
@@ -29,7 +28,7 @@ export const OPENING = {
 
 // 新しい目標に入ったときの説明。goal は「先に守る」以外
 export function lesson(pos, goal) {
-  const guards = wall(pos), rook = mine(pos, ["rook"]), silver = mine(pos, ["silver"]).filter((s) => ["3i", "3h", "2g"].includes(s));
+  const walls = wall(pos), rook = mine(pos, ["rook"]), silver = mine(pos, ["silver"]).filter((s) => ["3i", "3h", "2g"].includes(s));
   const steps = {
     pawn: [
       ["青い駒が、飛車です。たてと横に、何マスでも進めます。\nでも今は、前に自分の歩がいるので、相手の陣地まで行けません。", paint(rook, "pick")],
@@ -44,11 +43,11 @@ export function lesson(pos, goal) {
       ["青い金を、緑のマスへ動かします。\nすると、赤いマスに相手の駒が来ても、金で取り返せます。", { "6i": "pick", "7h": "hit", "8g": "missed" }],
     ],
     silver: [
-      guards.length > 0 && ["赤い駒が、飛車の前を守っています。\n飛車だけで入ると、取られてしまいます。", { ...paint(guards, "missed"), ...paint(rook, "pick") }],
+      walls.length > 0 && ["赤い駒が、飛車の前を守っています。\n飛車だけで入ると、取られてしまいます。", { ...paint(walls, "missed"), ...paint(rook, "pick") }],
       ["だから、青い銀も、緑のマスまで出します。\n飛車と銀の2枚で攻めると、1枚取られても、もう1枚で取り返せます。", { ...paint(silver, "pick"), "2f": "hit" }],
     ],
     file3: [
-      [`赤い駒を見てください。${guards.length}枚が、飛車の前を守っています。\n${guards.length > 2 ? "あなたが攻める駒は、飛車と銀の2枚です。\n数で負けているので、" : ""}まっすぐ行くと損をします。`, paint(guards, "missed")],
+      [`赤い駒を見てください。${walls.length}枚が、飛車の前を守っています。\n${walls.length > 2 ? "あなたが攻める駒は、飛車と銀の2枚です。\n数で負けているので、" : ""}まっすぐ行くと損をします。`, paint(walls, "missed")],
       ["だから、攻める場所を、となりの緑の列に変えます。\n上の数字が3なので、「3筋」といいます。", paint(FILE(3), "hit")],
       ["あなたの歩を、緑のマスまで進めるのが目標です。\nそこまで行くと、すぐ上にいる赤い駒を、次に取れます。", { "3d": "hit", "3c": "missed" }],
     ],
@@ -60,23 +59,10 @@ export function lesson(pos, goal) {
   return steps.filter(Boolean).map(([text, marks]) => ({ text, marks }));
 }
 
-const dragons = (pos) => mine(pos, ["dragon"]);
 // 成功したとき、何ができて、なぜ良いのか。won は achieved の答え
 export function review(moves, won) {
+  if (won !== "file3") return praise(moves, won, "棒銀");
   const pos = positionFrom(moves);
-  if (won === "dragon") return [
-    { moves, marks: paint(dragons(pos), "hit"), text: "緑の駒を見てください。\nあなたの飛車が、相手の陣地で裏返って、「龍」になりました。" },
-    { moves, marks: paint(dragons(pos), "hit"), text: "龍は、飛車の動きに加えて、ななめにも1マス進めます。いちばん強い駒です。\n今、龍を取られて損をすることはありません。" },
-    { moves, marks: { "5a": "missed" }, text: "なぜ成功？\n龍が陣地の中にいると、まわりの駒を取ったり、玉を追いかけたりできます。\nこれが、棒銀でやりたかったことです。" },
-  ];
-  if (won === "gain") {
-    const { lost, got } = captures([], moves);
-    return [
-      { moves, text: `取った駒と、取られた駒をくらべます。\n取った駒：${points(got)}\n取られた駒：${points(lost)}` },
-      { moves, text: `なぜ成功？\nあわせて、${balance(pos) / 2}点の得です。取った駒は、持ち駒になって、好きな所に打てます。\n使える駒が多いほど、勝ちやすくなります。` },
-    ];
-  }
-  if (won !== "file3") return [];
   const from = moves.findIndex((m, i) => i % 2 === 0 && m === "3g3f"), before = from < 0 ? null : positionFrom(moves.slice(0, from));
   const was = before ? wall(before) : [], now = wall(pos), gain = balance(pos) / 2;
   const facts = [

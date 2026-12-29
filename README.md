@@ -23,7 +23,7 @@
 node --test                                  # 判定のテスト
 node tools/serve-noheaders.js . 8081         # http://localhost:8081/ で開く
 cd tools && npm install && node run-app-check.js   # Chrome で通しの確認
-node tools/run-bogin-sim.mjs open 3          # 棒銀の案内どおりに指して決まるか（open / gold / solid）
+node tools/run-tactic-sim.mjs bogin open 3   # 戦法の案内どおりに指して決まるか（open / gold / solid）
 ```
 
 ### 記録の共有

@@ -1,6 +1,5 @@
 import { CAUSES_MAX, EXPORT_REMIND_DAYS, INTERVALS, OPPONENT_MISS } from "./config.mjs";
-import { FOES } from "./bogin.mjs";
-import { CHECK, GOAL_ONLY, LAST, newCourse } from "./course.mjs";
+import { CHECK, FOES, GOAL_ONLY, LAST, newCourse, WON } from "./course.mjs";
 import { addDays } from "./drill.mjs";
 import { positionFrom } from "./rules.mjs";
 import { HOW } from "./teach.mjs";
@@ -134,7 +133,7 @@ function checkCourse(c) {
 }
 
 // 棒銀練習の1回。stops は止められた手で、moves には入らない。result が null なら途中でやめた回
-const RUN_RESULTS = [null, "dragon", "gain", "file3", "mate", "limit", "lose", "draw"];
+const RUN_RESULTS = [null, ...WON, "limit", "lose", "draw"];
 function checkPractice(p) {
   const what = "棒銀練習の回";
   check(typeof p?.id === "string" && !Number.isNaN(Date.parse(p.startedAt)) && typeof p.retry === "boolean", what);

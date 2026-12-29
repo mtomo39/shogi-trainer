@@ -2,8 +2,7 @@ import { ASK_LEVEL_MAX, CANDIDATES, CAUSES_MAX, GOAL_MOVES, HABIT_RUNS, LEVEL_GA
 import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
-import { guide, SEARCH, tell } from "./bogin.mjs";
-import { createBogin } from "./bogin-view.mjs";
+import { BOGIN } from "./bogin.mjs";
 import { status } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
@@ -17,6 +16,8 @@ import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, playable, positionFrom } from "./rules.mjs";
 import { matesWithin } from "./score.mjs";
 import { createShare } from "./share.mjs";
+import { guide, SEARCH, tell } from "./tactic.mjs";
+import { createPractice } from "./tactic-view.mjs";
 import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
@@ -422,12 +423,12 @@ function game(asked = 0) {
     const left = () => t.id !== visit || current.moves.length !== n;
     const search = (...args) => { if (left()) throw new Left(); return engine.search(...args); };
     try {
-      if (told?.n !== n) told = { n, ...await guide(moves, (await search(moves, SEARCH)).lines, { search }) };
+      if (told?.n !== n) told = { n, ...await guide(BOGIN, moves, (await search(moves, SEARCH)).lines, { search }) };
     } catch {
       return; // 目標が出なくても対局は続けられる
     }
     if (left()) return;
-    const { name, squares } = tell(positionFrom(moves), told.goal, told.move);
+    const { name, squares } = tell(BOGIN, positionFrom(moves), told.goal, told.move);
     t.say(`${n + 1}手目・あなたの番`, `次の目標：${name}`);
     t.mark(Object.fromEntries(squares.map((s) => [s, told.goal === "defend" ? "missed" : "hit"])));
   }
@@ -682,8 +683,9 @@ function problem(queue, index) {
 
 // ---- 棒銀練習 ----
 
-const bogin = createBogin({ h, btn, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
-  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run() });
+const practiceUi = { h, btn, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
+  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run() };
+const bogin = createPractice(practiceUi, BOGIN);
 
 const share = createShare({ h, btn, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
 
