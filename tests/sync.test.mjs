@@ -254,3 +254,31 @@ test("読み込みは、端末にない件だけを足す", async () => {
   await b.sync();
   assert.deepEqual([ids(b.state.games), ids(b.state.drills)], [["0", "1"], ["d"]]);
 });
+test("戦法ごとの進み具合を、混ぜずに共有する", async () => {
+  const env = fakeEnv(), a = device(env, { bogin: { ...newCourse(), stage: 4 }, migi: { ...newCourse(), stage: 2, words: ["file4"] } }), b = device(env);
+  await a.sync(); await b.sync();
+  assert.deepEqual([b.state.bogin.stage, b.state.migi.stage, b.state.migi.words], [4, 2, ["file4"]]);
+  await wait();
+  b.state.migi = { ...b.state.migi, stage: 3 };
+  await b.sync(); await a.sync();
+  assert.deepEqual([a.state.bogin.stage, a.state.migi.stage], [4, 3]);
+});
+test("読み込みは、まだ始めていない戦法の進み具合だけを足す", () => {
+  const a = device(fakeEnv(), { bogin: { ...newCourse(), stage: 3 } });
+  addMissing(a.state, a.link, { ...a.state, current: null, bogin: { ...newCourse(), stage: 5 }, migi: { ...newCourse(), stage: 2 } }, 1);
+  assert.deepEqual([a.state.bogin.stage, a.state.migi.stage], [3, 2]);
+});
+test("前の版が飛ばした記録を、新しい版で開いたときに1回だけ受け取り直す", async () => {
+  const env = fakeEnv(), a = device(env, { games: [game("1")], migi: { ...newCourse(), stage: 2 } }), b = device(env);
+  await a.sync(); await b.sync();
+  b.state.migi = newCourse(); // 前の版は、右四間飛車の件を飛ばしたまま先へ進んでいる
+  delete b.link.known["bogin/migi"]; delete b.link.format;
+  saveLink(b.storage, b.link);
+  b.link = openLink(b.storage, false);
+  assert.equal(b.link.cursor, 0);
+  await b.sync();
+  assert.deepEqual([b.state.migi.stage, ids(b.state.games)], [2, ["1"]]);
+  const { cursor } = b.link;
+  assert.ok(cursor > 0);
+  assert.equal(openLink(b.storage, false).cursor, cursor);
+});

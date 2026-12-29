@@ -2,7 +2,7 @@
 import { RECHECK_DAYS } from "./config.mjs";
 import { addDays } from "./drill.mjs";
 
-export const COURSES = { bogin: "棒銀" }; // 戦法。進み具合は、記録の同じ名前の所に入る
+export const COURSES = { bogin: "棒銀", migi: "右四間飛車" }; // 戦法。進み具合は、記録の同じ名前の所に入る
 export const FOES = ["open", "gold", "solid"]; // 相手の種類。守らない、金だけ、しっかり守る
 export const WON = ["dragon", "gain", "file3", "file4", "mate"]; // 成功した回の結果
 export const LEARN_MAX = 3; // ここまでは1手ずつ教える

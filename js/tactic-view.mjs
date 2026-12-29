@@ -35,15 +35,15 @@ export function createPractice(ui, tactic) {
   }
 
   function card() {
-    const c = course(), now = status(c, today());
+    const c = course(), now = status(c, today()), advice = now === "learn" ? tactic.advice?.(ui.state()) : ""; // advice は、先にほかの戦法をすすめる文
     const [title, text] = {
-      learn: [`${named}　段階${c.stage} / ${LAST}`, `${tactic.about}今の課題は「${STAGES[c.stage - 1]}」です。`],
+      learn: [`${named}　段階${c.stage} / ${LAST}`, `${tactic.about}${advice || ""}今の課題は「${STAGES[c.stage - 1]}」です。`],
       wait: [`${named}　段階${c.stage} / ${LAST}`, "続きは明日です。日をあけても指せたら、合格です。"],
       passed: [`${named}　合格`, "いつでも練習できます。"],
       check: [`${name}の確認`, `合格から${RECHECK_DAYS}日たちました。まだ指せるか、確かめましょう。`],
     }[now];
     return h("div", { className: "card" }, h("b", {}, title), h("p", {}, text),
-      now === "wait" ? null : btn(now === "check" ? `${name}を確認する` : `${name}を練習する`, () => start(now === "check" ? CHECK : c.stage), now === "passed" ? "" : "main"),
+      now === "wait" ? null : btn(now === "check" ? `${name}を確認する` : `${name}を練習する`, () => start(now === "check" ? CHECK : c.stage), now === "passed" || advice ? "" : "main"),
       btn("前の段階・言葉の意味", menu));
   }
 
@@ -227,5 +227,5 @@ export function createPractice(ui, tactic) {
     if (course().words.includes(id)) return opening();
     showIntro(t, home, btn("わかった", () => { if (setCourse({ ...course(), words: [...course().words, id] })) opening(); }, "main"));
   }
-  return { card, menu, start };
+  return { card, passed: () => status(course(), today()) === "passed" };
 }

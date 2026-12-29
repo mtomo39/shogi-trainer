@@ -682,6 +682,50 @@ check("棒銀: 言葉の意味と、終えた段階のやり直し", async ({ co
   await see(page, "成功！");
   assert.equal((await saved(page)).bogin.stage, 3);
 });
+// ---- 右四間飛車 ----
+const migi = (over) => { const { words, ...rest } = course().bogin; return { ...course({ stage: 4 }), migi: { ...rest, words: ["migi", "file4", "diagonal"], ...over } }; };
+for (const stage of [1, 2, 3]) {
+  check(`右四間: 段階${stage}を案内どおりに指すと進む`, async ({ context, url }) => {
+    const page = await open(context, url);
+    await seed(page, stage === 1 ? course({ stage: 4 }) : migi({ stage }));
+    await button(page, "右四間飛車を練習する");
+    await screen(page, "bogin");
+    if (stage === 1) await see(page, "右四間飛車ってなに？");
+    await follow(page);
+    await see(page, `段階${stage + 1}に進みました`);
+    await fits(page);
+    const { bogin: b, migi: m, practices } = await saved(page);
+    assert.deepEqual([b.stage, m.stage, practices.at(-1).tactic, practices.at(-1).foe], [4, stage + 1, "migi", ["open", "gold", "solid"][stage - 1]]);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/migi${stage}.png` });
+    await button(page, "ホーム"); await screen(page, "home");
+    await button(page, "過去の対局");
+    await row(page, `右四間飛車　段階${stage}　成功`);
+  });
+}
+check("右四間: ホームに並び、棒銀の段階3までは、棒銀を先にすすめる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await see(page, "右四間飛車を練習する");
+  await see(page, "棒銀の段階3を終えてからが、おすすめです");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/home.png`, fullPage: true });
+  await seed(page, course({ stage: 4 }));
+  assert.doesNotMatch(await text(page), /おすすめです/);
+});
+check("右四間: 最後に練習した戦法の目標が、対局に出る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { ...migi({ stage: 2 }), practices: [{ ...RUN, id: "a" }, { ...RUN, id: "b", tactic: "migi" }] });
+  await button(page, "レベル2の相手と対局する");
+  await see(page, "次の目標：歩を4六へ", 20000);
+  await fits(page);
+});
+check("右四間: 言葉の説明と、段階4の目標だけの画面", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, migi({ stage: 4 }));
+  await button(page, "右四間飛車を練習する");
+  await button(page, "始める");
+  await see(page, "次の目標：歩を4六へ", 20000);
+  assert.deepEqual([await list(page, ".cell.hit"), await list(page, ".cell.asked")], [["4f"], []]);
+  await fits(page);
+});
 check("対局: 合格までは次の目標が出て、選んだ駒は消えない", async ({ context, url }) => {
   const page = await startGame(context, url);
   await tap(page, sq("2g"));
@@ -931,7 +975,7 @@ check("先生: 前とくらべた回数が出る", async ({ context, url }) => {
   await seed(page, { practices: runs, games: [2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
   await button(page, "どう直すか教わる");
   await see(page, "「相手の玉を詰ませる形が見えていない」は、前の10局で12回、最近の10局で5回です。へっています。");
-  await see(page, `棒銀練習で止められた手は、前の5回で${5 * RUN.stops.length}手、最近の5回で0手です。`);
+  await see(page, `棒銀の練習で止められた手は、前の5回で${5 * RUN.stops.length}手、最近の5回で0手です。`);
   assert.doesNotMatch(await text(page), /強くなった/);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/compared.png`, fullPage: true });
 });
@@ -946,7 +990,7 @@ check("先生: 局数が足りなければ、あと何局かを出す", async ({
   await seed(page, { games: [1, 1, 1, 1].map((n, i) => MISSES(String(i), n)) });
   await button(page, "どう直すか教わる");
   await see(page, "あと2局で、癖を調べられます。");
-  assert.doesNotMatch(await text(page), /棒銀練習で止められた手/);
+  assert.doesNotMatch(await text(page), /練習で止められた手/);
 });
 check("先生: 最近の弱点がなくても、前とくらべられる", async ({ context, url }) => {
   const page = await open(context, url);

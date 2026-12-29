@@ -162,8 +162,8 @@ test("棒銀の記録を書き出して読み込むと同じ。おかしいも�
   const bad = [{ stage: 0 }, { stage: 7 }, { stage: 1.5 }, { stage: 4, done: ["x"] }, { stage: 4, done: ["gold", "gold"] },
     { stage: 5, done: ["open", "gold", "solid"] }, { stage: 2, done: ["gold"] }, { stage: 6 }, { stage: 5, day }, { stage: 5, passed: day },
     { ...passed, passed: "2026-02-30" }, { ...passed, checked: "yes" }, { stage: 6, day, checked: true }, { words: "file2" }, { words: [1] }];
-  for (const over of bad) assert.throws(() => load(over), /棒銀/, JSON.stringify(over));
-  assert.throws(() => parseImport(JSON.stringify({ ...store.state, bogin: null })), /棒銀/);
+  for (const over of bad) assert.throws(() => load(over), /戦法の練習/, JSON.stringify(over));
+  assert.throws(() => parseImport(JSON.stringify({ ...store.state, bogin: null })), /戦法の練習/);
 });
 const run = (over = {}) => ({ id: "p", startedAt: "2026-12-28T03:00:00.000Z", stage: 1, foe: "open", retry: false, moves: ["7g7f", "3c3d", "2g2f"],
   stops: [{ ply: 2, move: "8h3c+", cause: { id: "scan" } }, { ply: 3, move: "8c8d" }], result: null, ...over });
@@ -181,8 +181,8 @@ test("練習の回を書き出して読み込むと同じ。おかしいもの�
   assert.deepEqual(load(ok), ok);
   const bad = [{ id: 1 }, { startedAt: "x" }, { stage: 0 }, { stage: 8 }, { foe: "x" }, { retry: 1 }, { moves: ["7g7e"] }, { result: "resign" }, { stops: null },
     { stops: [{ ply: 4, move: "2h2f" }] }, { stops: [{ ply: 2, move: "7g7e" }] }, { stops: [{ ply: 2, move: "2g2f", cause: { id: "nazo" } }] }];
-  for (const over of bad) assert.throws(() => load([run(over)]), /棒銀練習/, JSON.stringify(over));
-  assert.throws(() => load("x"), /棒銀練習/);
+  for (const over of bad) assert.throws(() => load([run(over)]), /戦法の練習/, JSON.stringify(over));
+  assert.throws(() => load("x"), /戦法の練習/);
 });
 test("1件ずつの検査は、知っている種類の正しい件だけを通す", () => {
   const good = { game: game(), drill: drill(), bogin: newCourse(), practice: run(), cause: { id: "scan", date: "2026-12-28", key: "x" } };
@@ -193,3 +193,19 @@ test("1件ずつの検査は、知っている種類の正しい件だけを通�
   for (const kind of ["other", "toString", "__proto__"]) assert.throws(() => checkItem(kind, {}), /種類/);
 });
 test("IDは、同じ時刻に作っても重ならない", () => assert.equal(new Set(Array.from({ length: 50 }, newId)).size, 50));
+test("右四間飛車の進み具合がない記録も、今までの中身のまま使える", () => {
+  const storage = new FakeStorage(), store = new Store(storage);
+  const { migi, ...old } = store.state;
+  old.bogin = { ...newCourse(), stage: 3, words: ["bogin"] };
+  storage.setItem("shogi-trainer", JSON.stringify(old));
+  for (const s of [new Store(storage).state, parseImport(JSON.stringify(old))]) assert.deepEqual([s.bogin, s.migi], [old.bogin, newCourse()]);
+  assert.throws(() => parseImport(JSON.stringify({ ...old, migi: { ...newCourse(), stage: 9 } })), /段階/);
+});
+test("練習の回は、戦法が付いていなくても、右四間飛車でも読める。知らない戦法は断る", () => {
+  const { state } = new Store(new FakeStorage());
+  const p = { id: "p", startedAt: "2026-12-29T00:00:00.000Z", stage: 1, foe: "open", retry: false, moves: ["4g4f"], stops: [], result: "file4" };
+  const load = (over) => parseImport(JSON.stringify({ ...state, practices: [{ ...p, ...over }] })).practices;
+  assert.equal(load({}).length, 1);
+  assert.equal(load({ tactic: "migi" })[0].tactic, "migi");
+  assert.throws(() => load({ tactic: "toString" }), /回/);
+});

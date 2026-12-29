@@ -16,11 +16,12 @@ test("日付は端末の時間帯で出し、わからなければ出さない",
   for (const h of [0, 23]) assert.match(gameRow(game({ startedAt: at(1, h) })).title, /^12月1日　/);
   assert.equal(gameRow(game({ startedAt: "" })).title, "負け　レベル2");
 });
-test("棒銀練習の1行", () => {
-  assert.deepEqual(practiceRow(run({ stops: [{ ply: 2, move: "8h3c+" }] })), { title: "12月28日　段階3　成功", note: "止められた手 1つ" });
+test("戦法の練習の1行", () => {
+  assert.match(practiceRow(run({ tactic: "migi", result: "file4" })).title, /右四間飛車　段階3　成功$/);
+  assert.deepEqual(practiceRow(run({ stops: [{ ply: 2, move: "8h3c+" }] })), { title: "12月28日　棒銀　段階3　成功", note: "止められた手 1つ" });
   for (const result of ["dragon", "gain", "file3", "mate"]) assert.match(practiceRow(run({ result })).title, /成功$/);
   for (const result of ["limit", "lose", "draw"]) assert.match(practiceRow(run({ result })).title, /まだ成功していない$/);
-  assert.deepEqual(practiceRow(run({ stage: 7, result: null })), { title: "12月28日　確認　途中でやめた", note: "止められた手はありません" });
+  assert.deepEqual(practiceRow(run({ stage: 7, result: null })), { title: "12月28日　棒銀　確認　途中でやめた", note: "止められた手はありません" });
 });
 test("練習を1手ずつ見せ、止められた手は指した場面に赤く挟む", () => {
   const steps = practiceSteps(run({ stops: [{ ply: 2, move: "8h3c+" }, { ply: 2, move: "8h7g" }] }));

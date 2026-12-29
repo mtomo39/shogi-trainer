@@ -3,7 +3,7 @@ import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
 import { BOGIN } from "./bogin.mjs";
-import { status } from "./course.mjs";
+import { COURSES } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
 import { habits, stopTrend } from "./habits.mjs";
@@ -12,6 +12,7 @@ import { ensureIsolated } from "./isolate.mjs";
 import { CONCEPTS, makeQuiz, makeReach } from "./coach.mjs";
 import { diagnose } from "./diagnose.mjs";
 import { judgeLevel, LEVEL_MAX } from "./level.mjs";
+import { MIGI } from "./migi.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, playable, positionFrom } from "./rules.mjs";
 import { matesWithin } from "./score.mjs";
@@ -22,6 +23,7 @@ import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
 
+const TACTICS = [BOGIN, MIGI];
 const NO_ASSIST = { attacks: false, threatened: false };
 const FULL_ASSIST = { attacks: true, threatened: true };
 const GOOD = { material: "この手なら、大きな駒損はありません。", mated: "この手なら、すぐには詰まされません。", missedMate: "この手から、相手の玉を詰ませられます。" };
@@ -116,12 +118,15 @@ const evidence = ({ id, fails, seen }) => (CONCEPTS[id].scene ? `${CONCEPTS[id].
 
 // 相手の強さや対局の長さでも回数は変わるので、強くなったとは言わず、回数だけを伝える
 function compared() {
-  const { need, recent, before, list, better } = habits(store.state.games, counted()), stops = stopTrend(store.state.practices);
+  const { need, recent, before, list, better } = habits(store.state.games, counted());
   const said = need ? [`あと${need}局で、癖を調べられます。`] : [
     ...better.map((x) => `「${CONCEPTS[x.id].name}」は、前の${before}局で${x.before}回、最近の${recent}局で${x.count}回です。へっています。`),
     ...list.map((x) => `「${CONCEPTS[x.id].name}」は、最近の${recent}局のうち${x.games}局で出ています。`)];
   if (said.length === 0) said.push("くり返し出ている失敗は、見つかりませんでした。");
-  if (stops) said.push(`棒銀練習で止められた手は、前の${HABIT_RUNS}回で${stops.before}手、最近の${HABIT_RUNS}回で${stops.count}手です。`);
+  for (const [id, name] of Object.entries(COURSES)) {
+    const stops = stopTrend(store.state.practices.filter((p) => (p.tactic ?? "bogin") === id));
+    if (stops) said.push(`${name}の練習で止められた手は、前の${HABIT_RUNS}回で${stops.before}手、最近の${HABIT_RUNS}回で${stops.count}手です。`);
+  }
   return h("div", { className: "card" }, h("b", {}, "前とくらべて"), ...said.map((s) => h("p", {}, s)));
 }
 
@@ -272,13 +277,13 @@ function drawHome() {
   const pending = state.games.find((g) => g.drops === null);
   const count = todaysDrills(state.drills, today()).length;
   const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => importFile(file) });
-  const learned = status(state.bogin, today()) === "passed";
+  const cards = (passed) => { const list = lessons.filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
   show("home",
     h("h1", {}, "将棋トレーナー"),
-    learned ? null : bogin.card(),
+    ...cards(false),
     levelCard(),
     state.current ? btn("続きから", () => game(), "main") : btn(`レベル${level().level}の相手と対局する`, () => startGame(), "main"),
-    learned ? bogin.card() : null,
+    ...cards(true),
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
     count > 0 ? btn(`今日のドリル（${count}問）`, () => drills(), "main") : null,
     history.any() ? btn("過去の対局", history.open) : null,
@@ -369,6 +374,7 @@ function game(asked = 0) {
   const strength = current.level ?? level().level; // 練習の続きには level がない
   const t = table("game", home);
   let assist = false;
+  const tactic = TACTICS.find((x) => x.id === store.state.practices.at(-1)?.tactic) ?? BOGIN; // 最後に練習した戦法
   let told = null; // この番で案内する目標と、調べたときの手数
 
   const toggle = btn("", () => {
@@ -414,21 +420,21 @@ function game(asked = 0) {
     t.say(`${current.moves.length + 1}手目・あなたの番`, lastMoveText(current.moves));
     t.ask((usi) => { if (add(usi)) reply(); },
       btn("投了", () => { if (confirm("投了しますか？")) finish({ result: "lose", by: "resign" }); }));
-    if (store.state.bogin.passed === null && current.moves.length < GOAL_MOVES * 2) showGoal();
+    if (store.state[tactic.id].passed === null && current.moves.length < GOAL_MOVES * 2) showGoal();
   }
 
-  // 棒銀に合格するまで、序盤は次の目標を出す。待たずに指せるように、わかってから足す
+  // 最後に練習した戦法に合格するまで、序盤は次の目標を出す。待たずに指せるように、わかってから足す
   async function showGoal() {
     const n = current.moves.length, moves = [...current.moves];
     const left = () => t.id !== visit || current.moves.length !== n;
     const search = (...args) => { if (left()) throw new Left(); return engine.search(...args); };
     try {
-      if (told?.n !== n) told = { n, ...await guide(BOGIN, moves, (await search(moves, SEARCH)).lines, { search }) };
+      if (told?.n !== n) told = { n, ...await guide(tactic, moves, (await search(moves, SEARCH)).lines, { search }) };
     } catch {
       return; // 目標が出なくても対局は続けられる
     }
     if (left()) return;
-    const { name, squares } = tell(BOGIN, positionFrom(moves), told.goal, told.move);
+    const { name, squares } = tell(tactic, positionFrom(moves), told.goal, told.move);
     t.say(`${n + 1}手目・あなたの番`, `次の目標：${name}`);
     t.mark(Object.fromEntries(squares.map((s) => [s, told.goal === "defend" ? "missed" : "hit"])));
   }
@@ -681,11 +687,11 @@ function problem(queue, index) {
   intro();
 }
 
-// ---- 棒銀練習 ----
+// ---- 戦法の練習 ----
 
 const practiceUi = { h, btn, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
   state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run() };
-const bogin = createPractice(practiceUi, BOGIN);
+const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 
 const share = createShare({ h, btn, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
 

@@ -1,4 +1,4 @@
-// 過去の対局と棒銀練習の一覧。ui は app.mjs の部品
+// 過去の対局と戦法の練習の一覧。ui は app.mjs の部品
 import { LIST_MAX } from "./config.mjs";
 import { gameRow, practiceRow, practiceSteps } from "./history.mjs";
 
@@ -32,7 +32,7 @@ export function createHistory({ h, btn, show, home, table, playSteps, state, res
     const { games, practices } = state();
     show("history", h("h1", {}, "過去の対局"),
       ...section("対局", games, gameRow, (g) => (g.drops ? result(g, 0, list) : analysis(g, list))),
-      ...section("棒銀練習", practices, practiceRow, replay),
+      ...section("戦法の練習", practices, practiceRow, replay),
       btn("ホームへ", home));
   }
 

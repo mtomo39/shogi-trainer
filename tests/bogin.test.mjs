@@ -127,6 +127,12 @@ test("大きく悪くなる手は、駒損が見えなくても案内しない",
   assert.equal((await guide(BOGIN, m, [line("5i6h", 100)], after(199))).move, "3g3f");
   assert.equal((await guide(BOGIN, m, [line("5i6h", 100)], after(200))).move, "5i6h");
 });
+test("最善手より大きく下がっても、はっきり有利なままで駒も損しない手なら、案内する", async () => {
+  const m = split("2g2f 8c8d 2f2e 7c7d");
+  const after = (cp) => ({ search: async () => ({ lines: [line("", cp)] }) });
+  assert.equal((await guide(BOGIN, m, [line("7g7f", 1200)], after(-300))).move, "2e2d");
+  assert.equal((await guide(BOGIN, m, [line("7g7f", 1200)], after(-299))).move, "7g7f");
+});
 test("どの相手も、飛車を横へ動かさない", () => {
   for (const foe of ["open", "gold", "solid"]) {
     assert.equal(foeMove(BOGIN, split("2g2f 8c8d 2f2e 8d8e 2e2d"), foe, [], [line("8b2b", 50), line("8b8d", 10)]), "8b8d", foe);

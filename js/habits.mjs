@@ -25,7 +25,7 @@ export function habits(games, { castle = true } = {}) {
   return { recent: recent.length, before: before.length, list, better };
 }
 
-// 棒銀練習で止められた手の数。前とくらべられるだけの回数がなければ null
+// 戦法の練習で止められた手の数。前とくらべられるだけの回数がなければ null
 export function stopTrend(practices) {
   if (practices.length < 2 * HABIT_RUNS) return null;
   const sum = (runs) => runs.reduce((n, r) => n + r.stops.length, 0);

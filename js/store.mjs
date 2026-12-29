@@ -1,12 +1,13 @@
 import { CAUSES_MAX, EXPORT_REMIND_DAYS, INTERVALS, OPPONENT_MISS } from "./config.mjs";
-import { CHECK, FOES, GOAL_ONLY, LAST, newCourse, WON } from "./course.mjs";
+import { CHECK, COURSES, FOES, GOAL_ONLY, LAST, newCourse, WON } from "./course.mjs";
 import { addDays } from "./drill.mjs";
 import { positionFrom } from "./rules.mjs";
 import { HOW } from "./teach.mjs";
 import { CAUSES } from "./tutor.mjs";
 
 const KEY = "shogi-trainer";
-const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills: [], causes: [], bogin: newCourse(), practices: [], firstUsed: null, lastExport: null });
+const newCourses = () => Object.fromEntries(Object.keys(COURSES).map((c) => [c, newCourse()]));
+const emptyState = () => ({ version: 1, rev: 0, current: null, games: [], drills: [], causes: [], ...newCourses(), practices: [], firstUsed: null, lastExport: null });
 
 // 時刻だけでは、2台で同時に作ったときに重なる
 export const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -33,7 +34,7 @@ export class Store {
     try {
       const state = JSON.parse(text);
       if (state?.version !== 1) throw new Error("版が違います");
-      state.bogin ??= newCourse(); // 前の版の記録にはない
+      for (const c of Object.keys(COURSES)) state[c] ??= newCourse(); // 前の版の記録にはない
       state.practices ??= [];
       state.causes = withKeys(state.causes ?? []);
       this.state = state;
@@ -122,21 +123,22 @@ function checkDrill(d) {
 function checkCourse(c) {
   const { stage, done, day, passed, checked, words } = c ?? {};
   const unique = (a) => strings(a) && new Set(a).size === a.length;
-  check(Number.isInteger(stage) && stage >= 1 && stage <= LAST, "棒銀練習の段階");
+  check(Number.isInteger(stage) && stage >= 1 && stage <= LAST, "戦法の練習の段階");
   check(unique(done) && done.every((f) => FOES.includes(f)) && done.length < FOES.length
-    && (done.length === 0 || stage === GOAL_ONLY || stage === GOAL_ONLY + 1), "棒銀練習の相手");
-  check(stage === LAST ? isDate(day) : day === null, "棒銀練習の日付");
-  check(passed === null || (stage === LAST && isDate(passed)), "棒銀練習の合格");
-  check(typeof checked === "boolean" && (!checked || passed !== null), "棒銀練習の確認");
-  check(unique(words), "棒銀練習の言葉");
+    && (done.length === 0 || stage === GOAL_ONLY || stage === GOAL_ONLY + 1), "戦法の練習の相手");
+  check(stage === LAST ? isDate(day) : day === null, "戦法の練習の日付");
+  check(passed === null || (stage === LAST && isDate(passed)), "戦法の練習の合格");
+  check(typeof checked === "boolean" && (!checked || passed !== null), "戦法の練習の確認");
+  check(unique(words), "戦法の練習の言葉");
   return { stage, done, day, passed, checked, words };
 }
 
-// 棒銀練習の1回。stops は止められた手で、moves には入らない。result が null なら途中でやめた回
+// 戦法の練習の1回。tactic がない回は棒銀。stops は止められた手で、moves には入らない。result が null なら途中でやめた回
 const RUN_RESULTS = [null, ...WON, "limit", "lose", "draw"];
 function checkPractice(p) {
-  const what = "棒銀練習の回";
-  check(typeof p?.id === "string" && !Number.isNaN(Date.parse(p.startedAt)) && typeof p.retry === "boolean", what);
+  const what = "戦法の練習の回";
+  check(typeof p?.id === "string" && !Number.isNaN(Date.parse(p.startedAt)) && typeof p.retry === "boolean"
+    && (p.tactic === undefined || Object.hasOwn(COURSES, p.tactic)), what);
   check(Number.isInteger(p.stage) && p.stage >= 1 && p.stage <= CHECK && FOES.includes(p.foe) && RUN_RESULTS.includes(p.result), what);
   checkMoves(p.moves, what);
   check(Array.isArray(p.stops), what);
@@ -169,11 +171,11 @@ export function parseImport(text) {
   check(Array.isArray(causes) && causes.length <= CAUSES_MAX, "練習の記録");
   causes.forEach(checkCause);
   const practices = s.practices ?? [];
-  check(Array.isArray(practices), "棒銀練習の回");
+  check(Array.isArray(practices), "戦法の練習の回");
   practices.forEach(checkPractice);
-  const bogin = s.bogin === undefined ? newCourse() : checkCourse(s.bogin);
+  const courses = Object.fromEntries(Object.keys(COURSES).map((c) => [c, s[c] === undefined ? newCourse() : checkCourse(s[c])]));
   const { current, games, drills, firstUsed, lastExport } = s;
-  return { ...emptyState(), current: current ?? null, games, drills, causes: withKeys(causes), bogin, practices, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
+  return { ...emptyState(), current: current ?? null, games, drills, causes: withKeys(causes), ...courses, practices, firstUsed: firstUsed ?? null, lastExport: lastExport ?? null };
 }
 
 export function needsExport({ firstUsed, lastExport }, today) {

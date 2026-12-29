@@ -1,15 +1,16 @@
 // 戦法の練習の案内どおりに指す役を、相手と対戦させる。決まらない局があれば終了コード1。
-//   node tools/run-tactic-sim.mjs <bogin> <open|gold|solid> [回数]
+//   node tools/run-tactic-sim.mjs <bogin|migi> <open|gold|solid> [回数]
 import { createRequire } from "node:module";
 import { BOGIN } from "../js/bogin.mjs";
 import { BOGIN_EVEN, BOGIN_MOVES } from "../js/config.mjs";
 import { Engine } from "../js/engine.mjs";
+import { MIGI } from "../js/migi.mjs";
 import { gameEnd } from "../js/rules.mjs";
 import { toCp } from "../js/score.mjs";
 import { achieved, foeMove, guide, makePlan, SEARCH } from "../js/tactic.mjs";
 
 const [id, foe, games = "3"] = process.argv.slice(2);
-const tactic = { bogin: BOGIN }[id];
+const tactic = { bogin: BOGIN, migi: MIGI }[id];
 const engine = new Engine(createRequire(import.meta.url)("../engine/yaneuraou.k-p.js"));
 
 async function run() {

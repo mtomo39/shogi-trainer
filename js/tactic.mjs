@@ -3,9 +3,9 @@ import { spotBlunder } from "./analyze.mjs";
 import { judgeMove } from "./blunder.mjs";
 import { squareName } from "./board.mjs";
 import { targetQuiz } from "./coach.mjs";
-import { ANALYSIS_MS, BOGIN_CANDIDATES, BOGIN_GAIN, BOGIN_NODES, LOSS_MIN } from "./config.mjs";
+import { ANALYSIS_MS, BOGIN_CANDIDATES, BOGIN_GAIN, BOGIN_NODES, DROP_MIN, LOSS_MIN } from "./config.mjs";
 import { balance, exchangeGain, gameEnd, legalMoves, passed, positionFrom, takeable } from "./rules.mjs";
-import { toCp } from "./score.mjs";
+import { flip, toCp } from "./score.mjs";
 import { describe, explain, NAMES } from "./teach.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 
@@ -54,9 +54,12 @@ export const WORDS = {
   file2: { title: "2筋", test: /2筋/, marks: FILE("2"),
     text: "たての列を「筋」といいます。盤の上の数字が2の列が、2筋です。初めに、あなたの飛車がいる列です。" },
   file3: { title: "3筋", test: /3筋/, marks: FILE("3"), text: "盤の上の数字が3の列です。2筋のとなりです。" },
+  file4: { title: "4筋", test: /4筋/, marks: FILE("4"), text: "盤の上の数字が4の列です。右から数えて4つ目です。" },
   file8: { title: "8筋", test: /8筋/, marks: FILE("8"), text: "盤の上の数字が8の列です。初めに、相手の飛車がいる列です。" },
   promote: { title: "成る", test: /成/, marks: ZONE,
     text: "緑の3段が、相手の陣地です。ここに入ると、駒を裏返して強くできます。これを「成る」といいます。飛車は、成ると龍になります。" },
+  diagonal: { title: "角の道", test: /角の道/, marks: ["7g", "6f", "5e", "4d", "3c"],
+    text: "角が、ななめに進む通り道です。初めは、7七の歩がふさいでいます。その歩を進めると、緑のマスへ動けるようになります。" },
 };
 export const wordsIn = (text) => Object.keys(WORDS).filter((id) => WORDS[id].test.test(text));
 
@@ -132,7 +135,10 @@ export async function guide(tactic, moves, lines, engine) {
     const next = [...moves, move];
     if (gameEnd(next)?.result === "win") return { goal, move };
     const [reply] = (await engine.search(next, SEARCH)).lines;
-    if (!judgeMove(next, moves.length, lines[0], reply) && !await findStop(next, reply, engine)) return { goal, move };
+    const drop = judgeMove(next, moves.length, lines[0], reply);
+    // 最善手より下がっても、はっきり有利なままなら目標を優先する
+    const fine = !drop || (!drop.kind && toCp(flip(reply.score)) >= DROP_MIN);
+    if (fine && !await findStop(next, reply, engine)) return { goal, move };
   }
   return { goal: "defend", move: lines[0].pv[0] };
 }
