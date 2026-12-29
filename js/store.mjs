@@ -194,3 +194,4 @@ export function needsExport({ firstUsed, lastExport }, today) {
   const since = lastExport ?? firstUsed;
   return since !== null && addDays(since, EXPORT_REMIND_DAYS) <= today;
 }
+// 試し
