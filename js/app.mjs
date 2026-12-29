@@ -25,6 +25,7 @@ import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
 import { changes, nextUp, settle, understand } from "./understand.mjs";
+import { versionLine, VERSIONS } from "./versions.mjs";
 
 const TACTICS = [BOGIN, MIGI];
 const NO_ASSIST = { attacks: false, threatened: false };
@@ -340,7 +341,7 @@ function drawHome() {
   const cards = (passed) => { const list = [...lessons, beyond].filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
   const you = youCard(home);
   show("home",
-    h("h1", {}, "将棋トレーナー"),
+    h("h1", {}, "将棋トレーナー", h("small", { className: "version" }, versionLine())),
     nextCard(),
     you ? h("details", {}, h("summary", {}, "わかった所と、まだの所"), you) : null,
     ...cards(false),
@@ -358,7 +359,14 @@ function drawHome() {
     share.card(),
     needsExport(state, today()) && !share.settled() ? h("p", { className: "warn" }, "最後の書き出しから7日以上たっています。書き出しておくと、データが消えても戻せます。") : null,
     h("div", { className: "row" }, btn("書き出し", exportFile), btn("読み込み", () => file.click())),
+    btn("改変履歴", versions),
     file);
+}
+
+function versions() {
+  show("history", h("h1", {}, "改変履歴"),
+    ...VERSIONS.map(({ changes }, i) => h("div", { className: "card" }, h("b", {}, versionLine(i)), h("ul", {}, ...changes.map((c) => h("li", {}, c))))),
+    btn("ホームへ", home));
 }
 
 function startGame(moves = [], rated = { level: level().level }) {

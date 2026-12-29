@@ -38,6 +38,7 @@ button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-
 .promote button { flex: 1; border: 0; border-radius: 10px; background: #1a73e8; color: #fff; font-size: 18px; font-weight: 700; }
 
 h1 { font-size: 20px; margin: 0; }
+.version { display: block; font-size: 12px; font-weight: 400; color: #6a4a16; }
 h2 { font-size: 17px; margin: 0; }
 .notice { margin: 0; padding: 8px 12px; background: #fff1c9; border-bottom: 1px solid #d9b54a; font-size: 14px; }
 .warn { color: #8a4b00; }

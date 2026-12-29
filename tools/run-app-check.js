@@ -817,6 +817,21 @@ check("棒銀: 中断中の対局があれば、続きのボタンを出さな�
   assert.equal((await saved(page)).current.moves.length, 2);
 });
 
+check("改変履歴: ホームにバージョンと更新日時が出て、変えたことを全部見られる", async ({ context, url }) => {
+  const page = await open(context, url);
+  const top = await page.$eval(".version", (e) => e.textContent);
+  assert.match(top, /^バージョン\d+（\d+年\d+月\d+日 \d\d:\d\d 更新）$/);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/version-home.png` });
+  await button(page, "改変履歴");
+  const names = await page.$$eval(".card b", (es) => es.map((e) => e.textContent));
+  assert.equal(names[0], top);
+  assert.equal(names.length, parseInt(top.match(/\d+/)[0]));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/version-list.png` });
+  await button(page, "ホームへ");
+  await see(page, "使い方");
+});
+
 // ---- 棒銀のその先 ----
 const PASSED = { stage: 6, day: "2026-01-01", passed: "2026-01-02", checked: true };
 const QUIZZES = (...topics) => topics.map((topic, i) => ({ id: `z${i}`, startedAt: "2026-01-01T00:00:00.000Z", topic, count: 5, right: 5 }));
