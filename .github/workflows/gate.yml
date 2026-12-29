@@ -1,9 +1,12 @@
 # 関所。自動の改良の申し込みを調べ、全部通ったものだけを公開する。
-# pull_request_target なので、いつも main にあるこのファイルが使われる。申し込みの側からは変えられない
+# 決まった時刻と repository_dispatch では、いつも main にあるこのファイルが使われる。申し込みの側からは変えられない。
+# pull_request_target は、公開のリポジトリでは GitHub が初めから止めているので使わない
 name: 関所
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  schedule:
+    - cron: "7,27,47 * * * *"
+  repository_dispatch: # すぐ調べたいとき: gh api repos/<持ち主>/<名前>/dispatches -f event_type=gate
+    types: [gate]
 permissions: {}
 concurrency:
   group: gate
@@ -12,26 +15,59 @@ env:
   KEPT: "^(共有|データ|起動):" # 守る確認。main にあるものを使う
 
 jobs:
+  # まだ調べていない申し込みのうち、いちばん古いものを1つ選ぶ。他人の複製から出たものは選ばない
+  pick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+      statuses: read
+    outputs:
+      number: ${{ steps.pick.outputs.number }}
+      head: ${{ steps.pick.outputs.head }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/pulls?state=open&base=main&sort=created&direction=asc&per_page=100" \
+            --jq ".[] | select(.head.repo.full_name == \"$REPO\" and (.head.ref | startswith(\"claude/\")) and (.draft | not)) | \"\(.number) \(.head.sha)\"" > list
+          while read -r number head; do
+            seen=$(gh api "repos/$REPO/commits/$head/statuses" --jq '[.[] | select(.context == "関所")] | length')
+            [ "$seen" = 0 ] || continue
+            echo "number=$number" >> "$GITHUB_OUTPUT"; echo "head=$head" >> "$GITHUB_OUTPUT"
+            echo "調べる申し込み: $number"; exit 0
+          done < list
+          echo "調べる申し込みはない"
+
   # 申し込みのプログラムを動かすので、書き込む権限を渡さない
   check:
-    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'claude/') && github.base_ref == 'main'
+    needs: pick
+    if: needs.pick.outputs.number != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       base: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main, path: base, persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ github.event.pull_request.head.sha }}", path: head, fetch-depth: 0, persist-credentials: false }
+        with: { ref: "${{ needs.pick.outputs.head }}", path: head, fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, package-manager-cache: false }
       - id: base
         run: echo "sha=$(git -C base rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: 申し込みの中身
-        run: node base/.github/gate/check.mjs base head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_JSON: pr.json
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/${{ needs.pick.outputs.number }}" > pr.json
+          node base/.github/gate/check.mjs base head
       - name: 記録が残るか
         run: node base/.github/gate/records.mjs base head
       - name: 自動テスト
@@ -52,9 +88,25 @@ jobs:
       - name: 画面の確認
         run: node head/tools/run-app-check.js
 
+  # 結果を申し込みに付ける。付いた版は、もう調べない
+  report:
+    needs: [pick, check]
+    if: always() && needs.pick.outputs.number != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.check.result == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/${{ needs.pick.outputs.head }}" -f state="$STATE" -f context=関所 \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+
   # リポジトリの変数 AUTO_PUBLISH が on のときだけ公開する。止めるときは、この変数を消す
   publish:
-    needs: check
+    needs: [pick, check]
     if: vars.AUTO_PUBLISH == 'on'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -71,8 +123,8 @@ jobs:
       - id: merge
         name: 調べたものと同じ版だけを main に入れる
         env:
-          PR: ${{ github.event.pull_request.number }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ needs.pick.outputs.number }}
+          HEAD: ${{ needs.pick.outputs.head }}
           BASE: ${{ needs.check.outputs.base }}
         run: |
           [ "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$BASE" ] || { echo "調べている間に main が変わった"; exit 1; }

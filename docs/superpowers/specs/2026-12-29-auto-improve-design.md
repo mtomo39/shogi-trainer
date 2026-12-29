@@ -58,7 +58,7 @@ Claude Code がクラウドで決まった時刻に動き、記録を読み、�
 | 守る所 | ファイル | 理由 |
 |---|---|---|
 | 記録の保存と共有 | `js/store.mjs`、`js/sync.mjs`、`js/share.mjs`、`server/` | 記録は、こわれると戻せないことがある |
-| 起動のしくみ | `index.html`、`check.html`、`coi-serviceworker.js`、`js/isolate.mjs`、`js/engine.mjs` | こわれると、iPhone でエンジンが動かなくなる。PCの確認では見つからない |
+| 起動のしくみ | `index.html`、`check.html`、`coi-serviceworker.js`、`js/isolate.mjs`、`js/boot.mjs`、`js/engine.mjs` | こわれると、iPhone でエンジンが動かなくなる。PCの確認では見つからない |
 | 他人が作った部品 | `engine/`、`vendor/`、`tools/package.json`、`tools/package-lock.json` | 新しい部品を入れるときは、利用者の了承が要る |
 | 関所 | `.github/`、関所のプログラム、守る所の確認 | 検査される側が、検査を変えられないようにする |
 
@@ -95,7 +95,9 @@ Claude Code がクラウドで決まった時刻に動き、記録を読み、�
 
 ## 関所
 
-公開の申し込みごとに、次を全部調べる。検査の中身は main にあるものを使うので、申し込みの側からは変えられない。
+関所は20分ごとに動き、まだ調べていない申し込みを1つずつ調べる。申し込みが出たときに動かす方法（pull_request_target）は、公開のリポジトリでは GitHub が初めから止めているので使わない。
+
+次を全部調べる。検査の中身は main にあるものを使うので、申し込みの側からは変えられない。
 
 1. 申し込みが、このリポジトリの `claude/` で始まる枝から出ている。他人の複製から出たものは調べずに断る。
 2. 守る所が変わっていない。

@@ -17,7 +17,7 @@ const refused = (p, pattern) => assert.match(problems(p).join("\n"), pattern);
 test("関所: 決まりどおりの申し込みは通る", () => assert.deepEqual(problems(plan()), []));
 
 test("関所: 守る所と、知らない場所の変更は断る", () => {
-  for (const path of ["js/store.mjs", "js/sync.mjs", "js/share.mjs", "js/isolate.mjs", "js/engine.mjs", "index.html", "check.html", "coi-serviceworker.js", "engine/a.js", "vendor/a.js",
+  for (const path of ["js/store.mjs", "js/sync.mjs", "js/share.mjs", "js/isolate.mjs", "js/engine.mjs", "js/boot.mjs", "index.html", "check.html", "coi-serviceworker.js", "engine/a.js", "vendor/a.js",
     "server/worker.mjs", ".github/workflows/gate.yml", ".github/gate/check.mjs", "tools/package.json", "tools/package-lock.json", "tools/serve-noheaders.js",
     "tests/store.test.mjs", "tests/sync.test.mjs", "tests/server.test.mjs", "tests/d1.mjs", "tests/gate.test.mjs", ".gitignore", "NOTES.md", "js/sub/a.mjs", "a.js"]) {
     refused(plan({ changed: [{ path, mode: "100644" }], files: [] }), /変えられない所/);
