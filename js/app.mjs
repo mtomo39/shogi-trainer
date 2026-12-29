@@ -160,9 +160,10 @@ function failsOf({ id, fails }, back) {
 
 // わかった所と、まだの所。before があれば、変わったことも知らせる
 function youCard(back, before = null) {
-  const list = understand(store.state), known = list.filter((x) => x.status === "known"), unsure = list.filter((x) => x.status === "unsure");
+  const list = understand(store.state), { demo } = CONCEPTS.castle, known = list.filter((x) => x.status === "known"), unsure = list.filter((x) => x.status === "unsure");
   const yet = [...list.filter((x) => x.status === "back"), ...list.filter((x) => x.status === "yet")];
   if (unsure.length === list.length) return null;
+  const castle = list.find((x) => x.id === "castle").status !== "known"; // 判定が出る前でも、手順は見られる
   const item = (x) => {
     const see = failsOf(x, back);
     return h("li", {}, x.name, h("small", {}, `${x.status === "back" ? "前はできていました。" : ""}${evidence(x)}`), see ? btn("どの手？", see) : null);
@@ -172,7 +173,8 @@ function youCard(back, before = null) {
     known.length > 0 ? h("p", {}, "わかった") : null, known.length > 0 ? h("ul", {}, ...known.map((x) => h("li", {}, x.name))) : null,
     yet.length > 0 ? h("p", {}, "まだ") : null, yet.length > 0 ? h("ul", {}, ...yet.slice(0, YET_MAX).map(item)) : null,
     yet.length > YET_MAX ? h("small", {}, `ほかに${yet.length - YET_MAX}つあります。`) : null,
-    unsure.length > 0 ? h("small", {}, `場面が少なくて、まだ判断できないもの：${unsure.length}つ`) : null);
+    unsure.length > 0 ? h("small", {}, `場面が少なくて、まだ判断できないもの：${unsure.length}つ`) : null,
+    castle ? btn(demo.label, () => playSteps(table("teach", home), demo.moves, demo, back, [btn("もどる", back, "main")])) : null);
 }
 
 // 次にやることを1つだけ出す
@@ -194,7 +196,7 @@ function coach(topic) {
   const times = (id) => x.fails.slice(-FAILS_SHOWN).filter((f) => f.id === id).length;
   const id = x.concepts.reduce((a, b) => (times(b) > times(a) ? b : a)); // 最近いちばん多い失敗の直し方
   const [root] = tally(store.state.causes ?? []).filter((c) => c.n > 1);
-  const { name, why, steps } = CONCEPTS[id], see = failsOf(x, here);
+  const { name, why, steps, demo } = CONCEPTS[id], see = failsOf(x, here);
   show("coach",
     h("h1", {}, x.name),
     h("div", { className: "card" }, h("b", {}, name), x.status === "unsure" ? null : h("p", {}, evidence(x)), h("p", {}, why)),
@@ -204,6 +206,7 @@ function coach(topic) {
       canReach(root) ? btn(`${NAMES[root.type]}の動きを練習する`, () => practiceReach(root.type, topic)) : null) : null,
     makeQuiz(id, store.state.games, 1).length > 0 ? btn("基礎練習をする", () => practice(id, topic), "main") : playButton(),
     see ? btn("自分の失敗を盤で見る", see) : null,
+    demo ? btn(demo.label, () => playSteps(table("teach", home), demo.moves, demo, here, [btn("もどる", here, "main")])) : null,
     h("small", {}, "盤とエンジンの点数から決めた推定です。"),
     btn("ホームへ", home));
 }
