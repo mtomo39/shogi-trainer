@@ -94,10 +94,10 @@ export function check(quiz, picked) {
   }
   const s = missed[0] ?? wrong[0];
   if (!s) return null;
-  const pos = quiz.view(s), taker = WHO[pos.color];
+  const pos = quiz.view(s), taker = WHO[pos.color], name = NAMES[at(pos, s).type];
   return { probe: { quiz, s, pos, missed: missed.length > 0, answers: quiz.king ? pseudo(pos, s) : comers(pos, s), allowed: pseudo(pos, s),
-    ask: `青いマスに来られる、${taker}の駒は？`,
-    talk: `${label(pos, s)}を${quiz.from ? "ここへ動かしたと考えて" : "見て"}ください。\n次に取れる${taker}の駒を、全部さわりましょう。\nいなければ「いない」を押します。` } };
+    ask: `${taker}のどの駒が、この${name}を取れる？`,
+    talk: `なぜまちがえたのかを知るために、1つ聞きます。\n${quiz.from ? `${WHO[at(pos, s).color]}の${name}を、青いマスへ動かしたと考えます。` : `青いマスは、${label(pos, s)}です。`}\nこの${name}は取られる側です。取る側の駒をさがします。\n全部さわりましょう。なければ「いない」を押します。` } };
 }
 
 // 聞き返した答えから、わかっていないことを決める
@@ -134,7 +134,7 @@ export function conclude({ quiz, s, pos, missed, answers, allowed }, tapped) {
       + (taken ? `\nその前に、${NAMES[taken]}も取っています。` : "") + `\nだから、${owner}は損をしません。`);
   }
   const loss = exchangeGain(pos, s) - (taken ? pieceValue(taken) : 0);
-  if (!back && !taken) return out("scan", `${known}${owner}の駒を、右はしの列から1つずつ見ましょう。\n「ここに来られる駒は？」と、毎回考えます。`);
+  if (!back && !taken) return out("scan", `${known}${owner}の駒を、右はしの列から1つずつ見ましょう。\n「どの駒が、この駒を取れる？」と、毎回考えます。`);
   if (back && pieceValue(at(pos, cheap).type) >= pieceValue(piece.type)) {
     return out("count", `${name}を取られても、1回は取り返せます。\nでも、そのあとも取り合いが続きます。\n終わると、${owner}は${loss}点の損です。`);
   }

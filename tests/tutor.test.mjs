@@ -15,6 +15,15 @@ const target = (sfen) => {
 const after = (quiz, picked, tapped) => { const r = check(quiz, picked); return r.cause ?? conclude(r.probe, tapped); };
 
 test("全部合っていれば間違いなし", () => assert.equal(check(hang, ["4d"]), null));
+test("聞き返すときは、聞く理由と、どの駒がどの駒を取るのかを言う", () => {
+  const { ask, talk } = check(hang, []).probe;
+  assert.equal(ask, "相手のどの駒が、この角を取れる？");
+  assert.match(talk, /なぜまちがえたのか.*青いマスは、あなたの4四の角です。.*この角は取られる側です。取る側の駒をさがします。/s);
+  const [king] = makeQuiz("king", [{ moves: "7g7f 3c3d 5i5h 5a5b 2g2f 8c8d 2f2e 8d8e 9g9f 9c9d".split(" ") }], 1);
+  const moved = check(king, king.answers.slice(1)).probe;
+  assert.equal(moved.ask, "相手のどの駒が、この玉を取れる？");
+  assert.match(moved.talk, /あなたの玉を、青いマスへ動かしたと考えます。/);
+});
 test("遠くの駒を見落とした", () => {
   const c = after(hang, [], ["4c"]);
   assert.deepEqual([c.id, c.type, c.marks["3c"]], ["far", "bishop", "hit"]);

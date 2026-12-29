@@ -290,8 +290,9 @@ check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ co
   // 角のききを見落とす人として答える
   const slip = async () => {
     await button(page, "答え合わせ");
-    await see(page, "青いマスに来られる、相手の駒は？");
+    await see(page, "相手のどの駒が、この角を取れる？");
     assert.deepEqual(await list(page, ".asked"), ["4d"]);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/probe.png` });
     await fits(page);
     await tap(page, sq("4c"));
     await button(page, "これで答える");
