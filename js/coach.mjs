@@ -10,6 +10,14 @@ import { Square } from "../vendor/tsshogi/square.mjs";
 const CASTLE_MOVES = "7g7f 8c8d 5i6h 8d8e 8h7g 5a4b 6h7h 4b3b 6i6h".split(" ");
 const after = (n, text, marks) => ({ moves: CASTLE_MOVES.slice(0, n), text, marks });
 
+// 自分で動かす練習で間違えたとき、駒と行き先のどちらを思いちがいしたかを言う
+export function castleSlip(pos, want, got) {
+  const piece = (usi) => NAMES[pos.board.at(Square.newByUSI(usi.slice(0, 2))).type];
+  if (got.slice(0, 2) === want.slice(0, 2)) return `${piece(want)}であっています。行き先がちがいます。`;
+  if (piece(want) === "歩" && piece(got) === "歩") return `動かすのは、${want[0]}筋の歩です。`;
+  return piece(got) === piece(want) ? `動かすのは、もう1つの${piece(want)}です。` : `動かすのは${piece(want)}です。今のは${piece(got)}を動かしました。`;
+}
+
 // kind はドリルで先に出す悪手の種類
 export const CONCEPTS = {
   target: { kind: "material", quiz: "target", name: "ねらわれている駒に気づいていない",
@@ -36,7 +44,13 @@ export const CONCEPTS = {
   castle: { kind: "mated", name: "玉を守る前に、戦いを始めている",
     why: "40手まで、玉が最初のマスのままでした。まん中にいる玉は、左右から攻められやすく、逃げにくくなります。",
     steps: ["最初の20手くらいのうちに、玉を飛車と反対の左へ、2マスか3マス動かす。", "金か銀を、玉のとなりに置く。", "それから攻める。"],
-    demo: { label: "玉を安全な所へ動かす手順を見る", title: "玉を安全な所へ", moves: CASTLE_MOVES, steps: [
+    demo: { label: "玉を安全な所へ動かす手順を見る", title: "玉を安全な所へ", moves: CASTLE_MOVES, asks: [ // 自分の手ごとの指示
+      "まず、角の道が開くように、7筋の歩を1マス進めてください。",
+      "相手は、8筋の歩を進めました。\n玉を、ななめ左へ1マス動かしてください。",
+      "相手の歩が、8筋をのびてきました。\n角を、ななめ右へ1マス上げて、8六を守ってください。",
+      "相手は、玉を動かしはじめました。\n玉を、もう1マス左へ動かしてください。",
+      "玉の右下にいる金を、まっすぐ1マス上げて、玉のとなりに置いてください。",
+    ], steps: [
       after(0, "始めの盤です。赤いマスがあなたの玉です。\nこれを、飛車と反対の左へ動かします。相手も、1手ずつ指します。", { "5i": "missed" }),
       after(1, "まず、角が上がれるように、7筋の歩を進めます。"),
       after(3, "相手は、8筋の歩を進めました。\n玉を、ななめ左へ1マス動かします。"),
