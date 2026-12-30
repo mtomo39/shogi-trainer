@@ -58,7 +58,7 @@ function nextGoal(pos) {
 // 守らない相手は、自分からも攻めず、銀も動かさない。攻め合いや6二銀があると、18手で決まらないことがあった。
 // しっかり守る相手も最善手に替えない。替えると守りの形が崩れ、練習したい形にならない
 const FOES = {
-  open: { plan: ["8c8d", "5c5d", "9c9d", "1c1d", "7c7d", "6c6d"], fixed: 1, never: /^(3a|4a|6a|5a|7a|2b)|^(2c2d|3c3d|4c4d|5d5e|9d9e|1d1e)|^8d8e|^8e8f|(4b|4c|3b|5b|3c|5c)\+?$/ },
+  open: { plan: ["8c8d", "5c5d", "9c9d", "1c1d", "7c7d", "6c6d"], fixed: 1, never: /^(3a|4a|6a|5a|7a|2b)|^(2c2d|3c3d|4c4d|5d5e|9d9e|1d1e)|^8b8c|^8d8e|^8e8f|(4b|4c|3b|5b|3c|5c)\+?$/ },
   gold: { plan: ["8c8d", "4a3b", "8d8e", "7a6b", "5c5d", "9c9d", "7c7d", "1c1d"], fixed: 3, never: /^(2b3c|3a4b|3a2b|4c4d|3c3d|6b5c|6a5b|5a4b|5a5b)/ },
   solid: { plan: ["3c3d", "4c4d", "3a4b", "4b4c", "4a3b", "8c8d", "8d8e", "7a6b", "5a4b", "6a5b", "5c5d", "7c7d", "2b3c"], fixed: 5, never: /^$/ },
 };
