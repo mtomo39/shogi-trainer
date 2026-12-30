@@ -140,7 +140,7 @@ function compare() {
 
 // ---- 今のあなた ----
 
-const playButton = () => (store.state.current ? btn("続きから", () => game(), "main") : btn(`レベル${level().level}の相手と対局する`, () => startGame(), "main"));
+const playButton = () => (store.state.current ? btn("続きから", () => game(), "main") : btn(`レベル${level().level}の相手と対局する`, chooseGuide, "main"));
 
 // 判定の元にした回数。強くなったとは言わず、数えたものだけを伝える
 function evidence({ id, status, scene, ok, count, quizzed, often }) {
@@ -412,6 +412,24 @@ function versions() {
     ...VERSIONS.map(({ changes }, i) => h("div", { className: "card" }, h("b", {}, versionLine(i)[0]), h("p", {}, versionLine(i)[1]), h("ul", {}, ...changes.map((c) => h("li", {}, c))))));
 }
 
+// 序盤の案内を出す戦法。最後に練習したもので、合格するまで。なければ null
+const guided = () => {
+  const tactic = TACTICS.find((x) => x.id === store.state.practices.at(-1)?.tactic) ?? BOGIN;
+  return store.state[tactic.id].passed === null ? tactic : null;
+};
+
+// 対局の前に、案内を出すかを選ぶ。まだ練習していない人には訊かず、これまでどおり出す
+function chooseGuide() {
+  const tactic = guided();
+  if (!tactic || store.state.practices.length === 0) return startGame();
+  const name = COURSES[tactic.id];
+  show("coach", head("対局を始める"), h("div", { className: "card" }, h("b", {}, `${name}の案内を出しますか？`),
+    h("p", {}, `${name}は、最後に練習した攻め方です。案内を出すと、始めの${GOAL_MOVES}手まで、次に動かす場所を緑の枠で見せます。`),
+    h("p", {}, "案内なしなら、好きなように指せます。")),
+    btn(`${name}の案内つきで始める`, () => startGame(), "main"),
+    btn("案内なしで始める", () => startGame([], { level: level().level, guide: false })));
+}
+
 function startGame(moves = [], rated = { level: level().level }) {
   store.state.firstUsed ??= today();
   store.state.current = { id: newId(), startedAt: new Date().toISOString(), moves, assist: false,
@@ -488,8 +506,7 @@ function game(asked = 0) {
   const strength = current.level ?? level().level; // 練習の続きには level がない
   const t = table("game", home);
   let assist = false;
-  const tactic = TACTICS.find((x) => x.id === store.state.practices.at(-1)?.tactic) ?? BOGIN; // 最後に練習した戦法
-  const learning = store.state[tactic.id].passed === null; // 合格するまでは、序盤だけ案内する
+  const tactic = current.guide === false ? null : guided();
   let told = null; // この番で案内する目標と、調べたときの手数
   let ready = null; // 自分の番のあいだに調べておく、今の局面の候補。指した手とくらべる
   if (slips.id !== current.id) slips = { id: current.id };
@@ -519,6 +536,7 @@ function game(asked = 0) {
   }
 
   function finish({ result, by }) {
+    delete current.guide; // 対局のあいだだけ使う
     Object.assign(current, { result, by });
     store.state.games.push(current);
     store.state.current = null;
@@ -540,13 +558,13 @@ function game(asked = 0) {
       current.moves.length > 1 && btn("今の手\nを解説", reviewLast));
     const n = current.moves.length;
     ready = { n, lines: engine.search([...current.moves], SEARCH).then((r) => r.lines, () => null) };
-    if (!learning || n > GOAL_MOVES * 2) return;
+    if (!tactic || n > GOAL_MOVES * 2) return;
     if (n < GOAL_MOVES * 2) return showGoal();
     t.say(`${n + 1}手目・あなたの番`, `${COURSES[tactic.id]}の案内は終わり`);
     t.talk(`案内はここまでです。ここからは、上から順に見ます。\n${ORDER}`);
   }
 
-  // 最後に練習した戦法に合格するまで、序盤は次の目標を出す。待たずに指せるように、わかってから足す
+  // 序盤は次の目標を出す。待たずに指せるように、わかってから足す
   async function showGoal() {
     const n = current.moves.length, moves = [...current.moves];
     const left = () => t.id !== visit || current.moves.length !== n;
