@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CONCEPTS, landQuiz, makeQuiz } from "../js/coach.mjs";
-import { legalMoves, positionFrom } from "../js/rules.mjs";
+import { legalMoves, positionFrom, takeable } from "../js/rules.mjs";
 import { Position } from "../vendor/tsshogi/position.mjs";
+import { Square } from "../vendor/tsshogi/square.mjs";
 
 const HANG = [..."7g7f 3c3d 8h4d 9c9d 9g9f 9d9e 9f9e 1c1d 1g1f 1d1e".split(" ")]; // 4四の角がずっと取られそう
 const game = { moves: HANG };
@@ -41,4 +42,13 @@ test("同じ局面は二度出さず、作れなければ空", () => {
   assert.equal(new Set(qs.map((q) => q.moves.length)).size, qs.length);
   assert.deepEqual(makeQuiz("target", [{ moves: ["7g7f"] }], 5), []);
   assert.deepEqual(makeQuiz("castle", [game], 5), []);
+});
+test("玉を動かす手順は、全部指せて、途中で自分の駒を取られず、玉のとなりに金が来る", () => {
+  const { moves, steps } = CONCEPTS.castle.demo;
+  moves.forEach((usi, i) => assert.ok(legalMoves(positionFrom(moves.slice(0, i))).includes(usi), usi));
+  for (let n = 1; n <= moves.length; n += 2) assert.deepEqual(takeable(positionFrom(moves.slice(0, n))), [], `${n}手目`);
+  for (const s of steps) assert.deepEqual(s.moves, moves.slice(0, s.moves.length));
+  assert.deepEqual(steps.at(-1).moves, moves);
+  const end = positionFrom(moves);
+  assert.deepEqual(["7h", "6h"].map((q) => end.board.at(Square.newByUSI(q))?.type), ["king", "gold"]);
 });

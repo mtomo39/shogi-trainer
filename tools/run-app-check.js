@@ -1243,6 +1243,11 @@ check("判定: 場面が足りなければ問題で確かめ、結果で次が�
     .concat(["take", "trade"].map((topic) => ({ id: topic, startedAt: "2026-01-01T00:00:00.000Z", topic, count: 5, right: 5 }))); localStorage.setItem("shogi-trainer", JSON.stringify(s)); });
   await page.reload(); await ready(page);
   await see(page, "自分の玉の危険に気づく"); // 「ただで取られない」は2回続けたので、次のもの
+  await page.$eval("details", (d) => { d.open = true; }); // 玉の判定がまだ出ていなくても、手順は開ける
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/castle-entry.png`, fullPage: true });
+  await button(page, "玉を安全な所へ動かす手順を見る");
+  await see(page, "始めの盤です。");
+  await button(page, "戻る");
   await button(page, "問題で確かめる");
   await see(page, "自分の玉が動けるマスは？");
   await fits(page);
@@ -1259,6 +1264,14 @@ check("判定: 玉が動いていない対局は、40手目の盤を見せる", 
   await button(page, "自分の失敗を盤で見る");
   await see(page, "40手目の盤です。");
   assert.deepEqual(await list(page, ".missed"), ["5i"]);
+  await fits(page);
+  await button(page, "もどる");
+  await see(page, "玉を守る前に、戦いを始めている");
+  await button(page, "玉を安全な所へ動かす手順を見る");
+  await see(page, "始めの盤です。");
+  await toEnd(page);
+  await see(page, "玉は左へ2マス動き");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/castle.png`, fullPage: true });
   await fits(page);
   await button(page, "もどる");
   await see(page, "玉を守る前に、戦いを始めている");
