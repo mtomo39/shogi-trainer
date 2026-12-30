@@ -42,9 +42,15 @@ export async function fillLines(game, drop, engine) {
 // それだけでは読みが浅いので、あやしいときだけ指す前と後を調べ直す
 export async function spotBlunder(moves, reply, engine) {
   if (!matesWithin(reply.score, MATE_MAX) && materialLoss(moves, reply.pv, LOSS_PLIES) < LOSS_MIN) return null;
+  const found = await reviewMove(moves, engine);
+  return found.bad && found.kind ? found : null;
+}
+
+// 指した手（moves の最後）を、指す前と後を調べ直して見る。bad は悪手か
+export async function reviewMove(moves, engine) {
   const ply = moves.length - 1;
   const search = async (at) => (await engine.search(at, { movetime: ANALYSIS_MS })).lines[0];
   const before = await search(moves.slice(0, ply)), after = await search(moves);
   const drop = judgeMove(moves, ply, before, after);
-  return drop?.kind ? withLines({ moves }, drop, before.pv.slice(0, PV_KEEP), after.pv.slice(0, PV_KEEP)) : null;
+  return withLines({ moves }, { ply, move: moves[ply], kind: null, ...drop, bad: drop !== null }, before.pv.slice(0, PV_KEEP), after.pv.slice(0, PV_KEEP));
 }

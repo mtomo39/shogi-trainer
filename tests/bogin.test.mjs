@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { BOGIN } from "../js/bogin.mjs";
-import { achieved, findStop, foeMove, guide, makePlan, nextGoal, SEARCH, tell, threats, WORDS, wordsIn } from "../js/tactic.mjs";
+import { achieved, findStop, foeMove, goalsMet, guide, makePlan, nextGoal, SEARCH, tell, threats, WORDS, wordsIn } from "../js/tactic.mjs";
 import { Engine } from "../js/engine.mjs";
 import { describe } from "../js/teach.mjs";
 import { balance, positionFrom } from "../js/rules.mjs";
@@ -212,4 +212,9 @@ test("飛車が成った成功と、駒を得した成功も、理由を話す",
   assert.match(gain[0].text, /取った駒：角8点/);
   assert.match(gain.at(-1).text, /なぜ成功？/);
   assert.deepEqual(review([], "limit"), []);
+});
+test("前の回で自分が指した番の目標だけを、説明ずみとする", () => {
+  const run = (o) => ({ tactic: "bogin", stage: 1, moves: split("2g2f 8c8d 2f2e 4a3b"), ...o });
+  assert.deepEqual([...goalsMet(BOGIN, [run()], 3)], ["pawn"]); // 5手目の gold は、まだ指していない
+  assert.deepEqual([...goalsMet(BOGIN, [run({ stage: 4 }), run({ tactic: "migi" })], 3)], []);
 });

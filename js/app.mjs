@@ -1,5 +1,5 @@
 import { ASK_LEVEL_MAX, BACK_FAILS, CANDIDATES, CAUSES_MAX, FAILS_SHOWN, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT, YET_MAX } from "./config.mjs";
-import { analyzeGame, fillLines, spotBlunder } from "./analyze.mjs";
+import { analyzeGame, fillLines, reviewMove, spotBlunder } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
 import { BOGIN } from "./bogin.mjs";
@@ -21,7 +21,7 @@ import { createSwitch, SWITCH } from "./switch-view.mjs";
 import { guide, SEARCH, tell } from "./tactic.mjs";
 import { createPractice, moveHint, moveMarks } from "./tactic-view.mjs";
 import { needsExport, newId, parseImport, Store } from "./store.mjs";
-import { describe, explain, hint, NAMES } from "./teach.mjs";
+import { describe, explain, explainLast, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
 import { changes, nextUp, settle, understand } from "./understand.mjs";
 import { versionLine, VERSIONS } from "./versions.mjs";
@@ -464,10 +464,10 @@ function table(name, onHome) {
     buttons: (...children) => bar.replaceChildren(...children),
     show(view) { picked = null; go.disabled = true; board.show(view); },
     mark: board.mark,
-    // 「選び直す」「指す」。extra は左に足すボタン
-    ask(onMove, extra = null) {
+    // 「選び直す」「指す」。extra は左に足すボタン（いくつでも）
+    ask(onMove, ...extra) {
       go.onclick = () => { if (picked) onMove(picked); };
-      bar.replaceChildren(...[extra, btn("選び直す", () => { board.clear(); picked = null; go.disabled = true; }), go].filter(Boolean));
+      bar.replaceChildren(...[...extra, btn("選び直す", () => { board.clear(); picked = null; go.disabled = true; }), go].filter(Boolean));
     },
     engineFailed(retry) {
       this.say("エンジンが止まりました");
@@ -529,7 +529,8 @@ function game(asked = 0) {
     draw(true);
     t.say(`${current.moves.length + 1}手目・あなたの番`, lastMoveText(current.moves));
     t.ask((usi) => { if (add(usi)) reply(); },
-      btn("投了", () => { if (confirm("投了しますか？")) finish({ result: "lose", by: "resign" }); }));
+      btn("投了", () => { if (confirm("投了しますか？")) finish({ result: "lose", by: "resign" }); }),
+      current.moves.length > 1 && btn("今の手\nを解説", reviewLast));
     if (store.state[tactic.id].passed === null && current.moves.length < GOAL_MOVES * 2) showGoal();
   }
 
@@ -547,6 +548,24 @@ function game(asked = 0) {
     const { name, squares } = tell(tactic, positionFrom(moves), told.goal, told.move);
     t.say(`${n + 1}手目・あなたの番`, `次の目標：${name}`);
     t.mark(Object.fromEntries(squares.map((s) => [s, told.goal === "defend" ? "missed" : "hit"])));
+  }
+
+  // 自分が最後に指した手を調べて、どこが悪かったかを説明する。相手はもう指し返している
+  async function reviewLast() {
+    const upTo = current.moves.slice(0, -1), moves = upTo.slice(0, -1);
+    const back = () => game();
+    const teach = table("teach", home);
+    teach.show({ pos: positionFrom(upTo), canMove: false, assist: NO_ASSIST, lastMove: upTo.at(-1) });
+    teach.say("今の手を調べています…");
+    teach.buttons(btn("対局にもどる", back));
+    let found;
+    try {
+      found = await reviewMove(upTo, engine);
+    } catch {
+      if (teach.id === visit) teach.engineFailed(reviewLast);
+      return;
+    }
+    if (teach.id === visit) playSteps(teach, moves, explainLast(moves, found), back, [btn("続きを指す", back, "main")]);
   }
 
   async function reply() {
@@ -718,17 +737,8 @@ function problem(queue, index) {
   const drop = store.state.games.find((g) => `${g.id}-${drill.moves.length}` === drill.id)?.drops?.find((d) => d.ply === drill.moves.length);
   const talkMove = (moves) => describe(positionFrom(moves.slice(0, -1)), moves.at(-1));
 
-  function intro() {
-    const text = hint(level().level, drill, drop);
-    if (!text) return ask();
-    t.show({ pos: positionFrom(drill.moves), canMove: false, assist, lastMove: drill.moves.at(-1) });
-    t.say("ドリル", legend);
-    t.talk(text);
-    t.buttons(btn("指してみる", ask, "main"));
-  }
-
   function ask() {
-    t.talk("");
+    t.talk(missed ? "" : hint(level().level, drill, drop)); // 読みながら、すぐ指せる
     t.show({ pos: positionFrom(drill.moves), canMove: true, assist, lastMove: drill.moves.at(-1) });
     t.say("ここで指す手は？", legend);
     t.ask(judge, missed ? btn("答えを見る", answer) : null);
@@ -797,7 +807,7 @@ function problem(queue, index) {
     t.buttons(next());
   }
 
-  intro();
+  ask();
 }
 
 // ---- 戦法の練習 ----

@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { positionFrom } from "../js/rules.mjs";
+import { legalMoves, positionFrom, takeable } from "../js/rules.mjs";
 import { flip, matesWithin, toCp } from "../js/score.mjs";
 import { chooseMove } from "../js/opponent.mjs";
 
 const L = (m, score) => ({ pv: [m], score });
+const sequence = (...values) => () => values.shift() ?? 0;
 const p1 = positionFrom(["7g7f"]), p3 = positionFrom(["7g7f", "3c3d", "8h4d"]);
 
 test("互角に一番近い手", () => assert.equal(
@@ -39,4 +40,21 @@ test("段階が低い相手は、ときどきでたらめに指す。いちば�
   assert.notEqual(chooseMove(p1, lines, 1, () => 0), "3c3d");
   assert.equal(chooseMove(p1, lines, 1, () => 0.99), "3c3d");
   assert.equal(chooseMove(p1, lines, 5, () => 0), "3c3d");
+});
+test("でたらめに指すときも、駒をただで取られる所へは動かさない", () => {
+  const moves = ["2g2f", "8c8d", "2f2e"], pos = positionFrom(moves);
+  for (let i = 0; i < 40; i++) {
+    const usi = chooseMove(pos, [L("8d8e", { cp: 0 })], 1, sequence(0, i / 40));
+    assert.deepEqual(takeable(positionFrom([...moves, usi]), 1), [], usi);
+  }
+});
+test("取られる手しかなければ、損がいちばん小さい手を指す", () => {
+  const moves = "7g7f 3c3d 8h2b+ 3a2b B*3c".split(" "), pos = positionFrom(moves);
+  const usi = chooseMove(pos, [L("2b3c", { cp: 0 })], 1, () => 0);
+  assert.ok(legalMoves(pos).includes(usi));
+});
+test("形勢を互角に近づけるためでも、駒をただで渡さない。いちばん良い手なら捨ててもよい", () => {
+  const pos = positionFrom(["7g7f", "3c3d", "2g2f"]); // 2b7g+ は歩を取るが、角をただで取られる
+  assert.equal(chooseMove(pos, [L("8c8d", { cp: 900 }), L("2b7g+", { cp: 0 })]), "8c8d");
+  assert.equal(chooseMove(pos, [L("2b7g+", { cp: 0 }), L("8c8d", { cp: -900 })]), "2b7g+");
 });

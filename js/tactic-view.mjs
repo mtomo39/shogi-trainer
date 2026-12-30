@@ -1,11 +1,11 @@
 // 戦法の練習の画面。ui は app.mjs の部品（盤のある画面、保存、聞き返しなど）、tactic は戦法の中身
 import { moveName } from "./board.mjs";
-import { BOGIN_EVEN, BOGIN_MOVES, RECHECK_DAYS } from "./config.mjs";
+import { BOGIN_EVEN, BOGIN_MOVES, MET_RUNS, RECHECK_DAYS } from "./config.mjs";
 import { CHECK, COURSES, finish, GOAL_ONLY, LAST, LEARN_MAX, pickFoe, status, WON } from "./course.mjs";
 import { gameEnd, positionFrom } from "./rules.mjs";
 import { toCp } from "./score.mjs";
 import { newId } from "./store.mjs";
-import { achieved, findStop, foeMove, guide, makePlan, nextGoal, paint, SEARCH, tell, WORDS, wordsIn } from "./tactic.mjs";
+import { achieved, findStop, foeMove, goalsMet, guide, makePlan, nextGoal, paint, SEARCH, tell, WORDS, wordsIn } from "./tactic.mjs";
 import { describe } from "./teach.mjs";
 
 const STAGES = ["守らない相手", "金だけで守る相手", "正しく守る相手", "目標だけを見て指す", "助けなしで3回続ける", "別の日にもう一度"];
@@ -180,7 +180,7 @@ export function createPractice(ui, tactic) {
     const helped = stage <= GOAL_ONLY; // 段階5からは助けなし
     const label = stage === CHECK ? `${name}の確認` : `段階${stage}`;
     const t = table("bogin", home);
-    const taught = new Set(); // この回で説明した目標
+    const taught = stage <= LEARN_MAX ? goalsMet(tactic, ui.state().practices.slice(-MET_RUNS), LEARN_MAX) : new Set(); // 説明した目標。前の回で読んだものは、くり返さない
     ui.state().firstUsed ??= today();
     const run = { id: newId(), tactic: id, startedAt: new Date().toISOString(), stage, foe, retry: !real, moves: [], stops: [], result: null };
 
@@ -203,18 +203,19 @@ export function createPractice(ui, tactic) {
     function ask(advice, note, played, view) {
       const pos = positionFrom(moves);
       const { name, why, squares } = tell(tactic, pos, advice.goal, advice.move), teach = stage <= LEARN_MAX;
-      if (teach && advice.goal !== "defend" && !taught.has(advice.goal)) {
+      const lesson = () => {
         const steps = tactic.lesson(pos, advice.goal).map((s) => ({ ...s, moves })), title = `次の目標：${name}`;
         const go = btn("指してみる", () => { taught.add(advice.goal); pose(); }, "main");
         return withWords(t, moves, title + steps.map((s) => s.text).join(""), () => ui.playSteps(t, moves, { title, steps }, null, [go]));
-      }
+      };
+      if (teach && advice.goal !== "defend" && !taught.has(advice.goal)) return lesson();
       const reason = (teach && tactic.goals[advice.goal].moves[advice.move]) || why;
       const text = [note, reason, teach && describe(pos, advice.move, false)].filter(Boolean).join("\n");
       withWords(t, moves, name + text, () => {
         view({ canMove: true, marks: { ...(advice.goal === "defend" ? paint(squares, "missed") : teach ? {} : paint(squares, "hit")), ...(teach && moveMarks(advice.move)) } });
         t.say(`次の目標：${name}`, teach ? `${label}　${moveHint(advice.move)}` : label);
         t.talk(text);
-        t.ask(played);
+        t.ask(played, teach && advice.goal !== "defend" ? btn("説明", lesson) : null);
       });
     }
 

@@ -248,6 +248,27 @@ check("途中の説明: 見ないで続けることも、説明のあと終わ�
   const s = await saved(page);
   assert.deepEqual([s.current, s.games[0].result, s.games[0].by], [null, "lose", "resign"]);
 });
+check("今の手の解説: 自分の番に、さっきの手のどこが悪いかを見て、続きを指せる", async ({ context, url }) => {
+  const page = await startGame(context, url);
+  assert.equal(await page.evaluate(() => document.body.innerText.includes("を解説")), false); // まだ指していない
+  await seed(page, { current: { ...PLAYING, moves: ["7g7f", "3c3d", "8h4d", "2b4d"] } });
+  await button(page, "続きから");
+  await see(page, "5手目・あなたの番");
+  await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/review.png` });
+  await button(page, "今の手\nを解説");
+  await see(page, "角をただで取られた", 15000);
+  await see(page, "これが、3手目の、あなたの手です。");
+  await toEnd(page);
+  await fits(page);
+  await button(page, "続きを指す");
+  await see(page, "5手目・あなたの番");
+  assert.equal((await saved(page)).current.moves.length, 4);
+  await seed(page, { current: { ...PLAYING, moves: ["7g7f", "3c3d", "2g2f", "8c8d"] } });
+  await button(page, "続きから");
+  await button(page, "今の手\nを解説");
+  await see(page, "悪い手ではありません", 15000);
+});
 check("途中の説明: レベル4からは対局中に訊かない", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { current: { ...PLAYING, level: 5 } });
@@ -354,9 +375,7 @@ check("ドリル: 不正解、咎め方、解き直し", async ({ context, url }
   await button(page, "今日のドリル（1問）");
   await screen(page, "drill");
   await see(page, "駒を損しない手をさがしてください");
-  await fits(page);
-  await button(page, "指してみる");
-  await see(page, "ここで指す手は？");
+  await see(page, "ここで指す手は？"); // 説明を読みながら、すぐ指せる
   await fits(page);
   await play(page, "8h", "4d");
   await see(page, "不正解", 10000);
@@ -380,12 +399,10 @@ check("ドリル: 最初から正解、答えを見る", async ({ context, url }
   const page = await open(context, url);
   await seed(page, { drills: [DRILL, { ...DRILL, id: "g-3", key: "k2", due: "2026-01-02" }] });
   await button(page, "今日のドリル（2問）");
-  await button(page, "指してみる");
   await play(page, "2g", "2f");
   await see(page, "正解", 10000);
   assert.deepEqual((await saved(page)).drills.map((d) => d.stage), [1, 0]);
   await button(page, "次の問題");
-  await button(page, "指してみる");
   await play(page, "8h", "4d");
   await see(page, "不正解", 10000);
   await toEnd(page);
@@ -599,6 +616,19 @@ async function blunder(page) {
   await see(page, "取られると損する自分の駒は？", 20000);
 }
 
+check("棒銀: 前の回で読んだ目標の説明は、くり返さない。「説明」で読み直せる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { ...course({}), practices: [{ id: "p", tactic: "bogin", startedAt: "", stage: 1, foe: "open", retry: false, moves: ["2g2f", "8c8d"], stops: [], result: null }] });
+  await button(page, "棒銀を練習する");
+  await button(page, "始める");
+  await turnIs(page, 1);
+  await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/lesson.png` });
+  await button(page, "説明");
+  await toEnd(page);
+  await button(page, "指してみる");
+  await turnIs(page, 1);
+});
 check("棒銀: 段階1を案内どおりに指すと、段階2へ進む", async ({ context, url }) => {
   const page = await open(context, url);
   const top = await page.evaluate(() => document.body.innerText.indexOf("棒銀練習") < document.body.innerText.indexOf("あなたのレベル"));
