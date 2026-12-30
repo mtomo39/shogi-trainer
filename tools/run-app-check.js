@@ -73,6 +73,47 @@ const localDate = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() 
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const DRILL = { id: "g-2", moves: ["7g7f", "3c3d"], key: "k", kind: "material", bestScore: { cp: 30 }, stage: 0, due: "2026-01-01", graduated: false, history: [] };
 
+check("受け方: 王手を、取る・間に置く・逃げるで受ける", async ({ context, url }) => {
+  const page = await open(context, url);
+  const shot = (n) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/escape${n}.png` });
+  await button(page, "王手の受け方を練習する");
+  await see(page, "角を取ってください。");
+  await shot(1);
+  await fits(page);
+  await play(page, "5i", "5h");
+  await see(page, "それは「逃げる」です。");
+  await shot(2);
+  await fits(page);
+  await button(page, "もう一度");
+  await play(page, "7g", "3g");
+  await button(page, "次へ");
+  await see(page, "次は「間に置く」です。");
+  await shot(3);
+  await fits(page);
+  await tap(page, '[data-hand="black-pawn"]');
+  await tap(page, sq("5d"));
+  await button(page, "指す");
+  await see(page, "飛車にただで取られます。");
+  await fits(page);
+  await button(page, "もう一度");
+  await tap(page, '[data-hand="black-pawn"]');
+  await tap(page, sq("5h"));
+  await button(page, "指す");
+  await see(page, "安い歩で止められると");
+  await shot(4);
+  await button(page, "次へ");
+  await see(page, "残りは「逃げる」です。");
+  await shot(5);
+  await fits(page);
+  await play(page, "5i", "5h");
+  await button(page, "次へ");
+  await see(page, "3つ指せました");
+  await shot(6);
+  await fits(page);
+  await button(page, "おわり");
+  await screen(page, "home");
+});
+
 check("盤: 駒を選ぶと行き先が出る", async ({ context, url }) => {
   const page = await startGame(context, url);
   await tap(page, sq("7g"));

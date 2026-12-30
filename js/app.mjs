@@ -3,6 +3,7 @@ import { analyzeGame, fillLines, reviewMove, spotSlip } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
 import { BOGIN } from "./bogin.mjs";
+import { Position } from "../vendor/tsshogi/position.mjs";
 import { COURSES, FOLLOW, FOLLOW_LAST } from "./course.mjs";
 import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
@@ -10,6 +11,7 @@ import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
+import { checkers, ESCAPES, kingUsi, safe, WAYS, wayOf } from "./escape.mjs";
 import { castleSlip, CONCEPTS, makeQuiz, makeReach, targetQuiz } from "./coach.mjs";
 import { diagnose } from "./diagnose.mjs";
 import { judgeLevel, LEVEL_MAX } from "./level.mjs";
@@ -199,6 +201,36 @@ function tryCastle(back) {
     }, btn("もどる", back));
   }
   turn(0);
+}
+
+// 王手の受け方を1つずつ指す。違う受け方でも王手は消えるので、どれを指したかを言う。2回目からは答えに色を付ける。記録には残さない
+function tryEscape(i = 0, missed = 0) {
+  const t = table("teach", home), title = "王手の受け方";
+  if (i >= ESCAPES.length) {
+    t.say(title, "3つ指せました");
+    t.show({ pos: new Position(), canMove: false, assist: NO_ASSIST });
+    t.talk("王手されたら、取る・間に置く・逃げるの3つを全部さがします。\nそれから、駒の損がいちばん小さい手を選びます。");
+    return t.buttons(btn("もう一度", () => tryEscape()), btn("おわり", home, "main"));
+  }
+  const q = ESCAPES[i], { way, sfen, title: sub, answer, ask, done, bad } = q, pos = Position.newBySFEN(sfen);
+  const marks = { [kingUsi(pos)]: "missed", [checkers(pos)[0]]: "asked" };
+  t.say(title, missed > 1 ? moveHint(answer) : sub);
+  t.side.textContent = `${i + 1} / ${ESCAPES.length}`;
+  t.talk(ask);
+  t.show({ pos, canMove: true, assist: NO_ASSIST, marks: missed > 1 ? moveMarks(answer) : marks }); // 答えを見せるときは、同じ色を使う王手の印を外す
+  t.ask((usi) => {
+    const next = pos.clone(), got = wayOf(pos, usi);
+    next.doMove(next.createMoveByUSI(usi));
+    t.show({ pos: next, canMove: false, assist: NO_ASSIST, lastMove: usi });
+    if (got === way && safe(q, usi)) {
+      t.say(title, "受けられました");
+      t.talk(done);
+      return t.buttons(btn("次へ", () => tryEscape(i + 1), "main"));
+    }
+    t.say(title, got === way ? "そこでは取られます" : "ちがう受け方です");
+    t.talk(got === way ? bad : `今の手でも、王手は消えます。ただ、それは「${WAYS[got]}」です。\nここでは「${WAYS[way]}」をやってみます。`);
+    t.buttons(btn("もう一度", () => tryEscape(i, missed + 1), "main"));
+  });
 }
 
 // わかった所と、まだの所。before があれば、変わったことも知らせる
@@ -391,6 +423,8 @@ function drawHome() {
     ...cards(false),
     levelCard(),
     playButton(),
+    h("h2", {}, "受け方の練習"),
+    btn("王手の受け方を練習する", () => tryEscape()),
     ...cards(true),
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
     count > 0 ? btn(`今日のドリル（${count}問）`, () => drills(), "main") : null,
