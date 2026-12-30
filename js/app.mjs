@@ -51,7 +51,7 @@ function h(tag, props = {}, ...children) {
 }
 const btn = (text, onclick, className = "") => h("button", { type: "button", className, onclick }, text);
 // 盤のない画面の一番上の行。画面が長くても、開いてすぐホームへ戻れる
-const head = (title, extra = null) => h("div", { className: "top" }, btn("ホーム", home), h("h1", {}, title), extra);
+const head = (title, extra = null) => h("div", { className: "top" }, btn("ホームへ", home), h("h1", {}, title), extra);
 
 function show(name, ...children) {
   visit++;
@@ -826,7 +826,7 @@ const beyond = {
     h("p", {}, `${beyond.follow.about}${follow.passed() ? "合格しています。" : `今は段階${follow.stage()} / ${FOLLOW_LAST}です。`}`), btn("成功の続きを指す", beyond.follow.begin)),
 };
 
-const share = createShare({ h, btn, head, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
+const share = createShare({ h, btn, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
 
 const history = createHistory({ h, btn, head, show, home, table, playSteps, state: () => store.state, result, analysis });
 
