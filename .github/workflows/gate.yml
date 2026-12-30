@@ -111,7 +111,7 @@ jobs:
 
   # リポジトリの変数 AUTO_PUBLISH が on のときだけ公開する。止めるときは、この変数を消す
   publish:
-    needs: [pick, check]
+    needs: [pick, check, report] # 合格の印が付く前に入れようとすると、main を守る決まりに断られる
     if: vars.AUTO_PUBLISH == 'on' && needs.check.outputs.passed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

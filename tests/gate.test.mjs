@@ -83,6 +83,7 @@ test("検査で断ったときは実行を失敗にしない。そのかわり�
   assert.match(job("check").trimEnd().split("\n      - ").at(-1), /^id: passed\n/); // 最後の手順なので、前の検査が1つでも落ちると動かない
   assert.match(job("publish"), /\n    if: .*&& needs\.check\.outputs\.passed == 'true'\n/);
   assert.match(job("report"), /needs\.check\.outputs\.passed == 'true' && 'success' \|\| 'failure'/);
+  assert.match(job("publish"), /^    needs: \[pick, check, report\]/); // 合格の印が付いてから公開する
 });
 test("関所: main は直接変えられないので、取り消しも申し込みで入れる", () => {
   const yml = fs.readFileSync(new URL("../.github/workflows/gate.yml", import.meta.url), "utf8");
