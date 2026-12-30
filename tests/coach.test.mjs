@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONCEPTS, landQuiz, makeQuiz } from "../js/coach.mjs";
+import { castleSlip, CONCEPTS, landQuiz, makeQuiz } from "../js/coach.mjs";
 import { legalMoves, positionFrom, takeable } from "../js/rules.mjs";
 import { Position } from "../vendor/tsshogi/position.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
@@ -51,4 +51,12 @@ test("玉を動かす手順は、全部指せて、途中で自分の駒を取�
   assert.deepEqual(steps.at(-1).moves, moves);
   const end = positionFrom(moves);
   assert.deepEqual(["7h", "6h"].map((q) => end.board.at(Square.newByUSI(q))?.type), ["king", "gold"]);
+});
+
+test("玉の練習: 違う駒と、違う行き先を分けて言う", () => {
+  const pos = positionFrom([]);
+  assert.equal(castleSlip(pos, "7g7f", "2g2f"), "動かすのは、7筋の歩です。");
+  assert.equal(castleSlip(pos, "7g7f", "5i6h"), "動かすのは歩です。今のは玉を動かしました。");
+  assert.equal(castleSlip(pos, "5i6h", "5i5h"), "玉であっています。行き先がちがいます。");
+  assert.equal(CONCEPTS.castle.demo.asks.length, Math.ceil(CONCEPTS.castle.demo.moves.length / 2));
 });
