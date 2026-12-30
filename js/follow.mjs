@@ -8,12 +8,13 @@ import { NAMES } from "./teach.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 
 const BIG = ["rook", "bishop"];
-const foeKing = (pos) => pos.board.listSquaresByColor("white").find((s) => pos.board.at(s).type === "king");
-const around = (pos) => { const k = foeKing(pos); return Square.all.filter((s) => Math.max(Math.abs(s.file - k.file), Math.abs(s.rank - k.rank)) <= 1); };
+const kingOf = (pos, color) => pos.board.listSquaresByColor(color).find((s) => pos.board.at(s).type === "king");
+const foeKing = (pos) => kingOf(pos, "white");
+const around = (pos, k = foeKing(pos)) => { return Square.all.filter((s) => Math.max(Math.abs(s.file - k.file), Math.abs(s.rank - k.rank)) <= 1); };
 
-// 相手の玉とそのまわりのマスへ行ける、自分の駒のマス。自分の玉は数えない
-export const reach = (pos) => [...new Set(around(pos).flatMap((s) => pos.listAttackers(s))
-  .filter((s) => pos.board.at(s).color === "black" && pos.board.at(s).type !== "king").map((s) => s.usi))];
+// 相手の玉とそのまわりのマスへ行ける、by の側の駒のマス。玉は数えない
+export const reach = (pos, by = "black") => [...new Set(around(pos, kingOf(pos, by === "black" ? "white" : "black")).flatMap((s) => pos.listAttackers(s))
+  .filter((s) => pos.board.at(s).color === by && pos.board.at(s).type !== "king").map((s) => s.usi))];
 const after = (pos, usi) => { const next = pos.clone(); next.doMove(pos.createMoveByUSI(usi)); return next; };
 const gained = (pos, usi) => reach(after(pos, usi)).length - reach(pos).length;
 
