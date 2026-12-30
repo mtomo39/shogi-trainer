@@ -1,7 +1,7 @@
-import { ANALYSIS_MS, LOSS_MIN, LOSS_PLIES, MATE_MAX } from "./config.mjs";
+import { ANALYSIS_MS, DROP_MIN, LOSS_MIN, LOSS_PLIES, MATE_MAX } from "./config.mjs";
 import { findDrops, judgeMove } from "./blunder.mjs";
 import { legalMoves, materialLoss, playable, positionFrom } from "./rules.mjs";
-import { matesWithin } from "./score.mjs";
+import { flip, matesWithin, toCp } from "./score.mjs";
 
 const PV_KEEP = 8; // 判定に使うのは先頭の数手だけ
 
@@ -38,12 +38,20 @@ export async function fillLines(game, drop, engine) {
   return withLines(game, drop, best, await search([...before, drop.move]));
 }
 
-// 対局中に、指したばかりの手（moves の最後）が悪手かを見る。reply は相手が手を選ぶための探索の1行目。
+// 対局中に、指したばかりの手（moves の最後）が評価落ちかを見る。reply は相手が手を選ぶための探索の1行目、
+// before は指す前の局面の探索の1行目（なければ駒損と詰みだけを見る）。
 // それだけでは読みが浅いので、あやしいときだけ指す前と後を調べ直す
-export async function spotBlunder(moves, reply, engine) {
-  if (!matesWithin(reply.score, MATE_MAX) && materialLoss(moves, reply.pv, LOSS_PLIES) < LOSS_MIN) return null;
+export async function spotSlip(moves, reply, engine, before = null) {
+  const fell = before !== null && toCp(before.score) - toCp(flip(reply.score)) >= DROP_MIN;
+  if (!fell && !matesWithin(reply.score, MATE_MAX) && materialLoss(moves, reply.pv, LOSS_PLIES) < LOSS_MIN) return null;
   const found = await reviewMove(moves, engine);
-  return found.bad && found.kind ? found : null;
+  return found.bad ? found : null;
+}
+
+// 評価落ちのうち、理由を盤で見せられる悪手だけ
+export async function spotBlunder(moves, reply, engine) {
+  const found = await spotSlip(moves, reply, engine);
+  return found?.kind ? found : null;
 }
 
 // 指した手（moves の最後）を、指す前と後を調べ直して見る。bad は悪手か
