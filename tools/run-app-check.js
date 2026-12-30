@@ -269,12 +269,82 @@ check("今の手の解説: 自分の番に、さっきの手のどこが悪い�
   await button(page, "今の手\nを解説");
   await see(page, "悪い手ではありません", 15000);
 });
-check("途中の説明: レベル4からは対局中に訊かない", async ({ context, url }) => {
+check("途中の説明: いちばん上のレベルでも訊く", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { current: { ...PLAYING, level: 5 } });
   await button(page, "続きから");
   await play(page, "8h", "4d");
-  await see(page, "5手目・あなたの番", 15000);
+  await see(page, "説明を見ますか？", 15000);
+});
+// 返事の決まったエンジンの代役。自分のどの手も、700点下がったと答える
+const fakeEngine = (page) => page.evaluateOnNewDocument(() => {
+  let count = 0, listen;
+  const reply = (command) => {
+    if (command === "usi") return ["usiok"];
+    if (command === "isready") return ["readyok"];
+    if (command.startsWith("position")) count = command.split(" ").length - (command.includes("moves") ? 3 : 2);
+    if (!command.startsWith("go")) return [];
+    const usi = count % 2 === 0 ? "6i7h" : { 3: "8c8d", 5: "9c9d" }[count] ?? "1c1d";
+    return [`info depth 9 multipv 1 score cp ${count % 2 === 0 ? 500 : 200} pv ${usi}`, `bestmove ${usi}`];
+  };
+  Object.defineProperty(window, "YaneuraOu_K_P", { set() {}, get: () => async () => ({ terminate() {}, addMessageListener(f) { listen = f; },
+    postMessage: (command) => setTimeout(() => reply(command).forEach((l) => listen(l))) }) });
+});
+check("止めて教える: 続けて悪い手を指すと止まり、取られそうな駒を自分で見つけて、指し直せる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await fakeEngine(page);
+  await seed(page, { ...course({ passed: localDate(-1), stage: 6, day: localDate(-2) }), current: { ...PLAYING, level: 5 } });
+  await button(page, "続きから");
+  await play(page, "8h", "4d");
+  await see(page, "5手目・あなたの番"); // 1回だけなら止めない
+  await play(page, "2g", "2f");
+  await see(page, "いっしょに見ますか？");
+  await fits(page);
+  const shot = (n) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/stuck${n}.png` });
+  await shot(1);
+  await button(page, "いっしょに見る");
+  await see(page, "3手目と5手目は、どちらも、もっと良い手がありました");
+  await fits(page);
+  await button(page, "次へ");
+  await see(page, "上から順に見ます");
+  await fits(page);
+  await shot(2);
+  await button(page, "次へ");
+  await see(page, "見る所2です");
+  await fits(page);
+  await shot(3);
+  await tap(page, sq("4d"));
+  await button(page, "答え合わせ");
+  await see(page, "見えています");
+  await button(page, "次へ");
+  await see(page, "見る所2：取られそうな駒は？");
+  assert.deepEqual(await list(page, ".cell.missed"), ["4d"]);
+  await fits(page);
+  await shot(4);
+  await button(page, "次へ");
+  await see(page, "かわりに、こう指せました");
+  await fits(page);
+  await shot(5);
+  await button(page, "指し直す");
+  await see(page, "5手目・あなたの番");
+  const { current } = await saved(page);
+  assert.deepEqual(current.moves, ["7g7f", "3c3d", "8h4d", "8c8d"]);
+  assert.deepEqual([current.assist, "level" in current], [true, false]); // レベルにも理解にも数えない
+});
+check("止めて教える: 見ないで続けられて、すぐにはまた止まらない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await fakeEngine(page);
+  await seed(page, { ...course({ passed: localDate(-1), stage: 6, day: localDate(-2) }), current: { ...PLAYING, level: 5 } });
+  await button(page, "続きから");
+  await play(page, "2g", "2f");
+  await see(page, "5手目・あなたの番");
+  await play(page, "2f", "2e");
+  await button(page, "このまま続ける");
+  await see(page, "7手目・あなたの番");
+  await fits(page);
+  await play(page, "1g", "1f");
+  await see(page, "9手目・あなたの番");
+  assert.equal((await saved(page)).current.level, 5);
 });
 check("レベル: 勝つと上がり、弱点と次の目標が出る", async ({ context, url }) => {
   const page = await open(context, url);
@@ -817,8 +887,9 @@ check("右四間: 最後に練習した戦法の目標が、対局に出る", as
   const page = await open(context, url);
   await seed(page, { ...migi({ stage: 2 }), practices: [{ ...RUN, id: "a" }, { ...RUN, id: "b", tactic: "migi" }] });
   await button(page, "レベル2の相手と対局する");
-  await see(page, "次の目標：歩を4六へ", 20000);
+  await see(page, "右四間飛車の次の目標：歩を4六へ", 20000); // どの戦法の案内かがわかる
   await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/guide.png` });
 });
 check("右四間: 言葉の説明と、段階4の目標だけの画面", async ({ context, url }) => {
   const page = await open(context, url);
@@ -851,13 +922,21 @@ check("対局: 合格後と、自分の16手目からは目標を出さない", 
   await seed(page, { ...course({ stage: 6, day: localDate(-20), passed: localDate(-3) }), ...game([]) });
   await button(page, "続きから");
   await none();
-  const long = Array.from({ length: 30 }, (_, i) => ["2h3h", "8b7b", "3h2h", "7b8b"][i % 4]);
+  const long = Array.from({ length: 32 }, (_, i) => ["2h3h", "8b7b", "3h2h", "7b8b"][i % 4]);
   await seed(page, game(long.slice(0, 28)));
   await button(page, "続きから");
   await see(page, "次の目標", 20000);
+  await seed(page, game(long.slice(0, 30)));
+  await button(page, "続きから");
+  await see(page, "棒銀の案内は終わり");
+  await see(page, "案内はここまでです");
+  await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/guide-end.png` });
+  await none();
   await seed(page, game(long));
   await button(page, "続きから");
   await none();
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /案内/);
 });
 check("棒銀: このまま最後まで指すと、レベルに数えない対局になる", async ({ context, url }) => {
   const page = await bogin(context, url, { stage: 1 });
