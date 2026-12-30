@@ -24,6 +24,10 @@ export const DEFEND = { name: "先に守る", squares: [], moves: {}, why: "" };
 // 次に目指す形。手の履歴も相手の種類も見ない
 export const nextGoal = (tactic, pos) => (threats(pos).length > 0 || is(pos, "8f", "white", "pawn") ? "defend" : tactic.nextGoal(pos));
 
+// 前の回までに説明した目標。runs は練習の記録で、teachMax はその説明が出る段階の上限
+export const goalsMet = (tactic, runs, teachMax) => new Set(runs.filter((r) => r.tactic === tactic.id && r.stage <= teachMax)
+  .flatMap((r) => r.moves.flatMap((_, i) => (i % 2 === 0 ? [nextGoal(tactic, positionFrom(r.moves.slice(0, i)))] : []))));
+
 // 目標を画面で言うときの名前、理由、示すマス。move は案内する手で、「先に守る」の理由をその手に合わせる
 export function tell(tactic, pos, goal, move) {
   const { name, why, squares } = tactic.goals[goal];

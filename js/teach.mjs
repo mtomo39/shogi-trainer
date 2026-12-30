@@ -231,6 +231,17 @@ export function explain(moves, drop) {
   return { title: found?.title ?? TITLES[kind] ?? "もっと良い手があった", steps };
 }
 
+// 対局中に「今の手を解説」で見せる文章。found は reviewMove の答え
+export function explainLast(moves, found) {
+  if (found.bad) return explain(moves, found);
+  const { ply, move, best: [usi] } = found, pos = positionFrom(moves);
+  const first = { moves: [...moves, move], text: `これが、${ply + 1}手目の、あなたの手です。\n${describe(pos, move)}` };
+  const calm = "調べましたが、大きく悪い所は、見つかりませんでした。";
+  if (!usi || usi === move) return { title: "悪い手ではありません", steps: [first, { moves: first.moves, text: usi ? `${calm}\nエンジンがいちばん良いと見た手と、同じです。` : calm }] };
+  return { title: "悪い手ではありません", steps: [first, { moves: first.moves, text: calm },
+    { moves: [...moves, usi], text: `ほかに、こう指すこともできました。\n${describe(pos, usi, false)}` }] };
+}
+
 // ドリルを解く前の説明。レベルが上がるほど、教えることを減らす
 export function hint(level, drill, drop) {
   if (level >= 5) return "";

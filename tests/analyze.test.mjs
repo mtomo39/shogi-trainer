@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeGame, fillLines, spotBlunder } from "../js/analyze.mjs";
+import { analyzeGame, fillLines, reviewMove, spotBlunder } from "../js/analyze.mjs";
 
 const game = (o) => ({ id: "g", startedAt: "", moves: [], assist: false, result: "lose", by: "resign", evals: [], drops: null, ...o });
 function fakeEngine(failAt = Infinity) {
@@ -75,4 +75,10 @@ test("対局中: あやしくなければ、調べ直さず相手を待たせな
 test("対局中: 調べ直して損がなければ何も言わない", async () => {
   const e = scripted({ 2: { score: { cp: 50 }, pv: ["2g2f"] }, 3: { score: { cp: 0 }, pv: ["8c8d"] } });
   assert.equal(await spotBlunder(blunder, taken, e), null);
+});
+test("今の手の解説: 悪手でなくても、かわりの手と、指したあとの手順を返す", async () => {
+  const bad = await reviewMove(blunder, scripted({ 2: { score: { cp: 50 }, pv: ["2g2f"] }, 3: taken }));
+  assert.deepEqual([bad.bad, bad.kind, bad.best, bad.line], [true, "material", ["2g2f"], ["2b4d", "2g2f"]]);
+  const good = await reviewMove(three, scripted({ 2: { score: { cp: 50 }, pv: ["2g2f"] }, 3: { score: { cp: -40 }, pv: ["8c8d"] } }));
+  assert.deepEqual([good.bad, good.ply, good.move, good.best], [false, 2, "2g2f", ["2g2f"]]);
 });
