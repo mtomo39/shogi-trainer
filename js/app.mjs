@@ -50,6 +50,8 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 const btn = (text, onclick, className = "") => h("button", { type: "button", className, onclick }, text);
+// 盤のない画面の一番上の行。画面が長くても、開いてすぐホームへ戻れる
+const head = (title, extra = null) => h("div", { className: "top" }, btn("ホームへ", home), h("h1", {}, title), extra);
 
 function show(name, ...children) {
   visit++;
@@ -130,7 +132,7 @@ function compared() {
 }
 
 function compare() {
-  show("coach", h("h1", {}, "前とくらべる"), compared(), btn("ホームへ", home));
+  show("coach", head("前とくらべる"), compared());
 }
 
 // ---- 今のあなた ----
@@ -236,7 +238,7 @@ function coach(topic) {
   const [root] = tally(store.state.causes ?? []).filter((c) => c.n > 1);
   const { name, why, steps, demo } = CONCEPTS[id], see = failsOf(x, here);
   show("coach",
-    h("h1", {}, x.name),
+    head(x.name),
     h("div", { className: "card" }, h("b", {}, name), x.status === "unsure" ? null : h("p", {}, evidence(x)), h("p", {}, why)),
     h("div", { className: "card" }, h("b", {}, "指すたびに、これをやる"), h("ol", {}, ...steps.map((s) => h("li", {}, s)))),
     root ? h("div", { className: "card" }, h("b", {}, "練習でわかった、つまずきの元"),
@@ -245,8 +247,7 @@ function coach(topic) {
     makeQuiz(id, store.state.games, 1).length > 0 ? btn("基礎練習をする", () => practice(id, topic), "main") : playButton(),
     see ? btn("自分の失敗を盤で見る", see) : null,
     demo ? btn(demo.label, () => castleDemo(here)) : null,
-    h("small", {}, "盤とエンジンの点数から決めた推定です。"),
-    btn("ホームへ", home));
+    h("small", {}, "盤とエンジンの点数から決めた推定です。"));
 }
 
 // 自分の対局の局面で、1つの見方だけを練習する。結果は topic の判定に使う。駒の動きだけの練習は残さない
@@ -356,7 +357,7 @@ function quizDone(quiz, back, rest, { detail = null, kept = true } = {}) {
     if (!save()) return;
     share.run();
   }
-  show("coach", h("h1", {}, `${quiz.count}問のうち、${quiz.right}問を1回で正解`), detail, youCard(back, before), nextCard(), ...rest, btn("ホームへ", home));
+  show("coach", head(`${quiz.count}問のうち、${quiz.right}問を1回で正解`), detail, youCard(back, before), nextCard(), ...rest);
 }
 
 // ---- ホーム ----
@@ -404,7 +405,7 @@ function drawHome() {
 }
 
 function versions() {
-  show("history", h("div", { className: "top" }, btn("ホーム", home), h("h1", {}, "改変履歴")),
+  show("history", head("改変履歴"),
     ...VERSIONS.map(({ changes }, i) => h("div", { className: "card" }, h("b", {}, versionLine(i)[0]), h("p", {}, versionLine(i)[1]), h("ul", {}, ...changes.map((c) => h("li", {}, c))))));
 }
 
@@ -619,7 +620,7 @@ async function keepAwake(work) {
 // back があれば、過去の対局の一覧から開いた
 function analysis(g, back) {
   const progress = h("p", { role: "status" }, "解析の準備中");
-  const id = show("result", h("h1", {}, RESULTS[g.result]), progress, h("p", {}, "途中で閉じても、続きから再開できます。"), btn("ホームへ", home));
+  const id = show("result", head(RESULTS[g.result]), progress, h("p", {}, "途中で閉じても、続きから再開できます。"));
   let added = [];
 
   const run = () => keepAwake(() => analyzeGame(g, engine, (done, total) => {
@@ -657,7 +658,7 @@ function result(g, addedCount = 0, back) {
     return el;
   });
   show("result",
-    h("h1", {}, RESULTS[g.result]),
+    head(RESULTS[g.result], back && btn("過去の対局へ", back)),
     now === before ? null : h("p", { className: "card" }, h("b", {}, now > before ? `レベル${now}に上がりました！` : `レベル${now}に下がりました`),
       now > before ? "次は、もう少し強い相手です。" : "次は、もう少し弱い相手です。ドリルで弱点を直してから、また上がりましょう。"),
     picked.length === 0 ? h("p", {}, "大きく悪い手はありませんでした。") : h("p", {}, "この対局で悪かった手です。盤で1手ずつ説明します。"),
@@ -667,9 +668,7 @@ function result(g, addedCount = 0, back) {
     nextCard(),
     levelCard(),
     addedCount > 0 ? h("p", {}, `ドリルに${addedCount}問加えました。`) : null,
-    ready > 0 ? btn(`今日のドリル（${ready}問）`, () => drills()) : null,
-    back ? btn("過去の対局へ", back) : null,
-    btn("ホームへ", home));
+    ready > 0 ? btn(`今日のドリル（${ready}問）`, () => drills()) : null);
 }
 
 // 説明を1画面ずつ見せる。back は最初の画面の「戻る」、ending は最後の画面のボタン
@@ -812,7 +811,7 @@ function problem(queue, index) {
 
 // ---- 戦法の練習 ----
 
-const practiceUi = { h, btn, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
+const practiceUi = { h, btn, head, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
   state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves) => follow.from(moves) };
 const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
@@ -829,7 +828,7 @@ const beyond = {
 
 const share = createShare({ h, btn, show, home, redraw: redrawHome, isHome: () => app.dataset.screen === "home", save, setNotice, store: () => store });
 
-const history = createHistory({ h, btn, show, home, table, playSteps, state: () => store.state, result, analysis });
+const history = createHistory({ h, btn, head, show, home, table, playSteps, state: () => store.state, result, analysis });
 
 // ---- 起動 ----
 

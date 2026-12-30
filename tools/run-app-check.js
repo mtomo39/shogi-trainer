@@ -895,9 +895,37 @@ check("改変履歴: ホームにバージョンと更新日時が出て、変�
   assert.equal(names.length, parseInt(top.match(/\d+/)[0]));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/version-list.png` });
-  assert.ok(await page.$eval("button", (e) => e.textContent === "ホーム" && e.getBoundingClientRect().bottom < 80)); // 履歴が長くなっても、開いてすぐ戻れる
-  await button(page, "ホーム");
+  assert.ok(await page.$eval("button", (e) => e.textContent === "ホームへ" && e.getBoundingClientRect().bottom < 80)); // 履歴が長くなっても、開いてすぐ戻れる
+  await button(page, "ホームへ");
   await see(page, "使い方");
+});
+
+check("ホームに戻るボタン: 盤のない画面でも、一番上にある", async ({ context, url }) => {
+  const page = await open(context, url);
+  const top = async (name) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/top-${name}.png` });
+    const [first, bottom, wide, homes] = await page.evaluate(() => { const bs = [...document.querySelectorAll("#app button")];
+      return [bs[0].textContent, bs[0].getBoundingClientRect().bottom, document.documentElement.scrollWidth <= innerWidth, bs.filter((b) => /^ホーム/.test(b.textContent)).length]; });
+    assert.ok(first === "ホームへ" && bottom < 80 && wide && homes === 1, `${name}: ${first} ${bottom} ${wide} ${homes}`);
+  };
+  const back = async () => { await button(page, "ホームへ"); await screen(page, "home"); };
+  await seed(page, { games: Array.from({ length: 5 }, (_, i) => ({ ...WEAK_GAME, id: `w${i}` })) });
+  await button(page, "直し方を見る"); await top("coach"); await back();
+  await button(page, "前とくらべる"); await top("compare"); await back();
+  await button(page, "前の段階・言葉の意味"); await top("menu"); await back();
+  await button(page, "過去の対局"); await top("history");
+  await tap(page, ".list button"); await screen(page, "result"); await top("result"); await back();
+  await button(page, "直し方を見る");
+  await button(page, "基礎練習をする");
+  for (let end = false; !end;) { // 答えを見ながら最後の問題まで進む
+    await button(page, "答え合わせ");
+    for (let shown = false; !shown;) {
+      const next = await page.waitForFunction(() => ["いない", "答えを見る", "次の問題", "おわり"].find((t) => [...document.querySelectorAll("button")].some((b) => b.textContent === t)), { timeout: 5000 }).then((v) => v.jsonValue());
+      await button(page, next);
+      shown = next === "次の問題" || next === "おわり"; end = next === "おわり";
+    }
+  }
+  await screen(page, "coach"); await top("quiz-done"); await back();
 });
 
 // ---- 棒銀のその先 ----

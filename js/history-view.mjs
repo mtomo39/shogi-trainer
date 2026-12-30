@@ -2,7 +2,7 @@
 import { LIST_MAX } from "./config.mjs";
 import { gameRow, practiceRow, practiceSteps } from "./history.mjs";
 
-export function createHistory({ h, btn, show, home, table, playSteps, state, result, analysis }) {
+export function createHistory({ h, btn, head, show, home, table, playSteps, state, result, analysis }) {
   let shown = {}; // 欄ごとに出している件数。見返して戻っても変えない
 
   const any = () => state().games.length + state().practices.length > 0;
@@ -30,10 +30,9 @@ export function createHistory({ h, btn, show, home, table, playSteps, state, res
 
   function list() {
     const { games, practices } = state();
-    show("history", h("h1", {}, "過去の対局"),
+    show("history", head("過去の対局"),
       ...section("対局", games, gameRow, (g) => (g.drops ? result(g, 0, list) : analysis(g, list))),
-      ...section("戦法の練習", practices, practiceRow, replay),
-      btn("ホームへ", home));
+      ...section("戦法の練習", practices, practiceRow, replay));
   }
 
   return { any, open() { shown = {}; list(); } };
