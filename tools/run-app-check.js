@@ -683,7 +683,7 @@ async function skip(page) {
   for (;;) {
     const name = await page.waitForFunction(() => {
       const names = [...document.querySelectorAll("button")].map((b) => b.textContent);
-      return ["次へ", "始める", "わかった", "指してみる"].find((n) => names.includes(n)) ?? (names.includes("選び直す") && "指せる");
+      return ["次へ", "始める", "わかった", "指してみる"].find((n) => names.includes(n)) ?? (names.includes("指す") && "指せる");
     }, { timeout: 30000 }).then((v) => v.jsonValue());
     if (name === "指せる") return;
     await fits(page);
@@ -692,14 +692,14 @@ async function skip(page) {
 }
 const myTurn = async (page, n) => { await skip(page); await turnIs(page, n); };
 const turnIs = (page, n) => page.waitForFunction((k) => document.querySelector(".side")?.textContent === `${k}手目`
-  && [...document.querySelectorAll("button")].some((b) => b.textContent === "選び直す"), { timeout: 30000 }, n)
+  && [...document.querySelectorAll("button")].some((b) => b.textContent === "指す"), { timeout: 30000 }, n)
   .catch(async () => { throw new Error(`${n}手目にならない: ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 200)}`); });
 // 案内の印のとおりに、終わるまで指す
 async function follow(page, limit = 18) {
   for (let i = 0; i <= limit; i++) { // 最後の1回は、区切りの画面を見るため
     const state = await page.waitForFunction(() => {
       const has = (t) => [...document.querySelectorAll("button")].some((b) => b.textContent === t);
-      return ["次へ", "始める", "わかった", "指してみる"].find(has) ?? ( has("選び直す") ? "move" : has("もう1回") || has("次の段階へ") ? "end" : null);
+      return ["次へ", "始める", "わかった", "指してみる"].find(has) ?? ( has("指す") ? "move" : has("もう1回") || has("次の段階へ") ? "end" : null);
     }, { timeout: 30000 }).then((v) => v.jsonValue());
     await fits(page);
     if (state === "end") return;
@@ -956,6 +956,28 @@ check("対局: 始めるときに、案内なしを選べて、開き直して�
   await button(page, "投了");
   await screen(page, "result");
   assert.equal("guide" in (await saved(page)).games[0], false); // 記録の形は変えない
+});
+check("対局: 「指す」は、手を選ぶと画面の幅の6割より広い。投了と解説は選ぶ前だけ出る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { current: { ...GAME("g"), moves: ["7g7f", "3c3d"], result: null, by: null, evals: [], drops: null } });
+  await button(page, "続きから");
+  await see(page, "3手目・あなたの番");
+  const bar = () => page.$$eval(".bar button", (bs) => bs.map((b) => b.textContent.replace("\n", "")));
+  const shot = (n) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/bar${n}.png` });
+  assert.deepEqual(await bar(), ["投了", "今の手を解説", "指す"]);
+  await shot(1);
+  await tap(page, sq("2g"));
+  assert.deepEqual(await bar(), ["投了", "今の手を解説", "指す"]); // 行き先はまだ
+  await tap(page, sq("2f"));
+  assert.deepEqual(await bar(), ["選び直す", "指す"]);
+  assert.ok(await page.$eval(".bar .main", (b) => b.offsetWidth / innerWidth) > 0.6);
+  await fits(page);
+  await shot(2);
+  await button(page, "選び直す");
+  assert.deepEqual([await bar(), await list(page, ".sel, .to")], [["投了", "今の手を解説", "指す"], []]);
+  await play(page, "2g", "2f");
+  await see(page, "5手目・あなたの番", 20000);
+  assert.deepEqual(await bar(), ["投了", "今の手を解説", "指す"]);
 });
 check("対局: 最後に練習した戦法に合格していれば、案内を訊かずに始まる", async ({ context, url }) => {
   const page = await open(context, url);

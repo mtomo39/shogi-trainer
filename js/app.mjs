@@ -509,9 +509,16 @@ function table(name, onHome) {
   const area = h("div", { className: "table" });
   const bar = h("div", { className: "bar" });
   const id = show(name, h("div", { className: "top" }, btn("ホーム", onHome), title, side), talk, area, bar);
-  let picked = null;
+  let picked = null, extras = [];
   const go = h("button", { type: "button", className: "main", disabled: true }, "指す");
-  const board = createBoard(area, (usi) => { picked = usi; go.disabled = !usi; });
+  const reset = btn("選び直す", () => { board.clear(); pick(null); });
+  const askBar = () => bar.replaceChildren(...(picked || extras.length === 0 ? [reset] : extras), go);
+  function pick(usi) {
+    picked = usi;
+    go.disabled = !usi;
+    askBar();
+  }
+  const board = createBoard(area, pick);
   return {
     id, side,
     say: (main, sub = "") => title.replaceChildren(h("b", {}, main),
@@ -520,10 +527,11 @@ function table(name, onHome) {
     buttons: (...children) => bar.replaceChildren(...children),
     show(view) { picked = null; go.disabled = true; board.show(view); },
     mark: board.mark,
-    // 「選び直す」「指す」。extra は左に足すボタン（いくつでも）
+    // 「指す」を広くとるため、左のボタンは入れ替える。手を選ぶ前は extra、選んだ後は「選び直す」
     ask(onMove, ...extra) {
       go.onclick = () => { if (picked) onMove(picked); };
-      bar.replaceChildren(...[...extra, btn("選び直す", () => { board.clear(); picked = null; go.disabled = true; }), go].filter(Boolean));
+      extras = extra.filter(Boolean);
+      askBar();
     },
     engineFailed(retry) {
       this.say("エンジンが止まりました");
