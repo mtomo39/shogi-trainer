@@ -3,7 +3,7 @@
 import { DROP_MIN, LOSS_MIN, LOSS_PLIES, MATE_MAX, MIDDLE_EDGE, MIDDLE_EVEN, MIDDLE_FROM, MIDDLE_GAMES, MIDDLE_REACH, MIDDLE_TO, OK_GAP } from "./config.mjs";
 import { fits, reach } from "./follow.mjs";
 import { squareName } from "./board.mjs";
-import { balance, legalMoves, materialLoss, passed, positionFrom, takeable } from "./rules.mjs";
+import { balance, mateIn1, materialLoss, mateNext, passed, positionFrom, takeable } from "./rules.mjs";
 import { matesWithin, toCp } from "./score.mjs";
 import { NAMES } from "./teach.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
@@ -12,16 +12,6 @@ export const SIDES = { good: "有利", even: "互角", bad: "不利" };
 export const ACTIONS = { guard: "自分の玉\nを守る", defend: "駒を\n助ける", take: "得して\n取る", attack: "攻める駒\nを増やす" };
 
 const after = (pos, usi) => { const next = pos.clone(); next.doMove(pos.createMoveByUSI(usi)); return next; };
-
-// 自分が1回休んだら、相手が1手で詰ませる手。なければ null。歩を打つ詰みは反則なので数えない
-export function mateNext(pos) {
-  const foe = passed(pos);
-  return legalMoves(foe).find((usi) => {
-    if (usi.startsWith("P*")) return false;
-    const next = after(foe, usi);
-    return next.checked && legalMoves(next).length === 0;
-  }) ?? null;
-}
 
 // 盤を見て数えられること。lead は駒の点数の差、mine と theirs は玉へ向かう駒のマス
 export const facts = (pos) => ({ lead: balance(pos) / 2, mine: reach(pos), theirs: reach(pos, "white") });
@@ -61,7 +51,7 @@ export function planMiddle(moves, lines) {
   if (matesWithin(best.score, MATE_MAX)) return null; // 勝ちがあるなら、中盤の問題ではない
   const threat = mateNext(pos), risky = takeable(passed(pos)), gains = takeable(pos);
   const fine = lines.filter((l) => toCp(best.score) - toCp(l.score) < DROP_MIN && materialLoss(moves, l.pv, 1 + LOSS_PLIES) < LOSS_MIN)
-    .map((l) => l.pv[0]).filter((m) => !threat || mateNext(after(pos, m)) === null);
+    .map((l) => l.pv[0]).filter((m) => !threat || mateIn1(after(pos, m)) === null);
   const needs = [
     threat && { action: "guard", move: fine[0], squares: [threat.slice(2, 4)] },
     risky.length > 0 && { action: "defend", move: fine.find((m) => takeable(after(pos, m)).length === 0), squares: risky },

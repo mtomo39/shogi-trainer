@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BOGIN } from "../js/bogin.mjs";
 import { followStage } from "../js/course.mjs";
 import { fits, guideFollow, OPENING, pickStart, reach, STARTS, tellFollow, verdict } from "../js/follow.mjs";
-import { positionFrom } from "../js/rules.mjs";
+import { legalMoves, mateNext, positionFrom } from "../js/rules.mjs";
 import { achieved } from "../js/tactic.mjs";
 import { describe } from "../js/teach.mjs";
 
@@ -44,6 +44,17 @@ test("攻めの手でも、駒を損する読み筋なら、すすめない", ()
 });
 test("どれもなければ、エンジンの最善手", () => {
   assert.deepEqual(pick("", line("7g7f", 50), line("2g2f", 40)), { goal: "other", move: "7g7f" });
+});
+// 6九の玉が、6八への金打ちで詰まされそうな盤。取られそうな駒もある
+const THREAT = "2g2f 3c3d 3i4h 8c8d 5i5h 8d8e 2h1h 8e8f 8g8f 8b8f 9g9f 8f8d 8i9g P*8g 1g1f 8g8h+ P*8e 8h7i 2i1g 7i6i 5h6i 2b7g+".split(" ");
+test("自分の玉が詰めろなら、取られそうな駒より先に、玉を守る手をすすめる", () => {
+  const pos = positionFrom(THREAT), saves = legalMoves(pos).filter((m) => fits(pos, "guard", m)), bad = legalMoves(pos).find((m) => !fits(pos, "guard", m));
+  assert.ok(mateNext(pos) && saves.length > 0 && bad);
+  assert.deepEqual(guideFollow(THREAT, [line(bad, 100), line(saves[0], 50)]), { goal: "guard", move: saves[0] });
+  const { ask, why, squares } = tellFollow(pos, "guard", saves[0]);
+  assert.match(ask, /^見る所2：/);
+  assert.match(why, /詰めろ/);
+  assert.deepEqual(squares, [mateNext(pos).slice(2, 4)]);
 });
 test("すすめた手と違っても、同じ見る所の手なら、合っていると数える", () => {
   const pos = positionFrom(split("7g7f 3c3d 2g2f 2b5e"));

@@ -147,3 +147,14 @@ export function passed(pos) {
   next.setColor(opponentOf(pos.color));
   return next;
 }
+
+// 手番の側が、1手で詰ませる手。なければ null。歩を打つ詰みは反則なので数えない
+export const mateIn1 = (pos) => legalMoves(pos).find((usi) => {
+  if (usi.startsWith("P*")) return false;
+  const next = pos.clone();
+  next.doMove(next.createMoveByUSI(usi));
+  return next.checked && legalMoves(next).length === 0;
+}) ?? null;
+
+// 詰めろ。手番の側が1回休んだら、相手が1手で詰ませる手。王手されているときは、休めないので数えない
+export const mateNext = (pos) => (pos.checked ? null : mateIn1(passed(pos)));

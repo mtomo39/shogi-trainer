@@ -10,6 +10,7 @@ import { browserFactory, Engine } from "./engine.mjs";
 import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
 import { createMiddle } from "./middle-view.mjs";
+import { createThreat } from "./threat-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
 import { checkers, ESCAPES, kingUsi, safe, WAYS, wayOf } from "./escape.mjs";
@@ -426,6 +427,7 @@ function drawHome() {
     playButton(),
     h("h2", {}, "受け方の練習"),
     btn("王手の受け方を練習する", () => tryEscape()),
+    btn("詰めろに気づく練習をする", threat.begin),
     ...(middle.any() ? [h("h2", {}, "中盤の練習"), btn("次に何をするかを考える", middle.begin)] : []),
     ...cards(true),
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
@@ -683,7 +685,7 @@ function game(asked = 0) {
       const teach = table("teach", home);
       const rest = () => playSteps(teach, moves, { title, steps: steps.slice(2) }, null, [btn("続きを指す", resume), btn("指し直す", redo, "main")]);
       const quiz = goal === "defend" && !pos.checked && takeable(passed(pos)).length > 0 ? targetQuiz(pos) : null;
-      const look = () => poseQuiz(teach, quiz, { talk: "見る所2です。次に相手に取られると損する、あなたの駒を全部さわってください。",
+      const look = () => poseQuiz(teach, quiz, { talk: "見る所3です。次に相手に取られると損する、あなたの駒を全部さわってください。",
         onSolved: (_, retry) => showAnswer(teach, quiz, retry ? "できました！" : "見えています", "", btn("次へ", rest, "main")),
         onReveal: () => showAnswer(teach, quiz, "答え", "", btn("次へ", rest, "main")) });
       playSteps(teach, moves, { title, steps: steps.slice(0, 2) }, resume, [btn("次へ", quiz ? look : rest, "main")]);
@@ -918,6 +920,7 @@ const practiceUi = { h, btn, head, show, table, playSteps, poseQuiz, showAnswer,
 const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
 const middle = createMiddle(practiceUi);
+const threat = createThreat(practiceUi);
 
 // 棒銀を覚えたあとの2つ。合格の前でも、自分で選んで練習できる
 const beyond = {

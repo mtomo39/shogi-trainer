@@ -26,7 +26,7 @@ export function explainStuck(moves, found, lines, plies) {
     ...explain(moves, found).steps.slice(1), { moves, marks: {}, text: `ここから、もう一度考えてみましょう。\n${REDO}` });
   else {
     const met = goal === "defend" ? takeable(positionFrom([...moves, usi])).length === 0 : fits(pos, goal, usi); // 見る所は合っていた
-    steps.push({ moves, marks: paint(squares, goal === "defend" || goal === "mate" ? "missed" : "hit"), text: `最初に当てはまるのは、これです。\n${ask}\n${why}` },
+    steps.push({ moves, marks: paint(squares, ["guard", "defend", "mate"].includes(goal) ? "missed" : "hit"), text: `最初に当てはまるのは、これです。\n${ask}\n${why}` },
       { moves: [...moves, move], text: `${met ? "あなたの手も、これに合っています。\nでも、もっと良い手がありました。" : "かわりに、こう指せました。"}\n${describe(pos, move, false)}\n${REDO}` });
   }
   return { goal, title: "考える順番にもどろう", steps };

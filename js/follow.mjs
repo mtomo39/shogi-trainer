@@ -1,7 +1,7 @@
 // 成功の続き。棒銀が成功した盤から詰ますまで、自分の番のたびに、上から順に見て、最初に当てはまったことをする
 import { DROP_MIN, FOLLOW_MOVES, FOLLOW_WINNING, LOSS_MIN, LOSS_PLIES, MATE_MAX } from "./config.mjs";
 import { FOLLOW_LAST } from "./course.mjs";
-import { materialLoss, positionFrom, takeable } from "./rules.mjs";
+import { mateIn1, mateNext, materialLoss, positionFrom, takeable } from "./rules.mjs";
 import { matesWithin, toCp } from "./score.mjs";
 import { DEFEND, tell, threats } from "./tactic.mjs";
 import { NAMES } from "./teach.mjs";
@@ -18,8 +18,9 @@ export const reach = (pos, by = "black") => [...new Set(around(pos, kingOf(pos, 
 const after = (pos, usi) => { const next = pos.clone(); next.doMove(pos.createMoveByUSI(usi)); return next; };
 const gained = (pos, usi) => reach(after(pos, usi)).length - reach(pos).length;
 
-// usi が、その見る所に合う手か。詰ますと守るは、盤だけでは決められない
+// usi が、その見る所に合う手か。詰ますと、駒を守るは、盤だけでは決められない
 export function fits(pos, goal, usi) {
+  if (goal === "guard") return mateIn1(after(pos, usi)) === null;
   if (goal === "take") return takeable(pos).includes(usi.slice(2, 4));
   if (goal === "promote") return usi.endsWith("+") && BIG.includes(pos.createMoveByUSI(usi).pieceType);
   return goal === "near" && gained(pos, usi) > 0;
@@ -29,6 +30,7 @@ export function fits(pos, goal, usi) {
 export function guideFollow(moves, lines) {
   const pos = positionFrom(moves), [best] = lines, move = best.pv[0];
   if (matesWithin(best.score, MATE_MAX)) return { goal: "mate", move };
+  if (mateNext(pos)) return { goal: "guard", move: lines.map((l) => l.pv[0]).find((m) => fits(pos, "guard", m)) ?? move };
   if (threats(pos).length > 0) return { goal: "defend", move };
   const fine = lines.filter((l) => (toCp(best.score) - toCp(l.score) < DROP_MIN || toCp(l.score) >= FOLLOW_WINNING)
     && materialLoss(moves, l.pv, 1 + LOSS_PLIES) < LOSS_MIN).map((l) => l.pv[0]);
@@ -40,29 +42,31 @@ export function guideFollow(moves, lines) {
   return near ? { goal: "near", move: near[1] } : { goal: "other", move };
 }
 
+const KING = "見る所2：自分の玉は、危ない？";
 // 画面で言うこと。ask は見る所、name はすること。move がなければ、手がわかることは言わない
 export function tellFollow(pos, goal, move) {
   const taken = move && pos.createMoveByUSI(move).capturedPieceType, big = move && NAMES[pos.createMoveByUSI(move).pieceType];
   const now = reach(pos).length;
-  if (goal === "defend") return { ask: "見る所2：取られそうな駒は？", ...tell({ goals: { defend: DEFEND } }, pos, "defend", move) };
+  if (goal === "defend") return { ask: pos.checked ? KING : "見る所3：取られそうな駒は？", ...tell({ goals: { defend: DEFEND } }, pos, "defend", move) };
   return {
     mate: { ask: "見る所1：詰ませられる？", name: "詰ます", squares: [foeKing(pos).usi], why: `あと${MATE_MAX}手以内で、詰ませられます。\n玉が、どこへ逃げても取られる形にします。` },
-    take: { ask: "見る所3：得して取れる駒は？", name: "駒を取る", squares: takeable(pos), why: `${taken ? `相手の${NAMES[taken]}を、得して取れます。` : "緑のマスに、得して取れる駒があります。"}\n取った駒は、あとで好きな所に打てます。` },
-    promote: { ask: "見る所4：飛車か角は、裏返せる？", name: "駒を裏返す", squares: [], why: `${big ?? "飛車か角"}を、裏返せます。\n裏返すと、行けるマスが増えて、強くなります。` },
-    near: { ask: "見る所5：玉へ向かう駒を、増やせる？", name: "玉のまわりを攻める", squares: around(pos).map((s) => s.usi),
+    guard: { ask: KING, name: "自分の玉を守る", squares: goal === "guard" ? [mateNext(pos).slice(2, 4)] : [], why: "何もしないと、次に赤いマスへ来られて、玉が詰みます。\nこれが「詰めろ」です。先に、玉を守ります。" },
+    take: { ask: "見る所4：得して取れる駒は？", name: "駒を取る", squares: takeable(pos), why: `${taken ? `相手の${NAMES[taken]}を、得して取れます。` : "緑のマスに、得して取れる駒があります。"}\n取った駒は、あとで好きな所に打てます。` },
+    promote: { ask: "見る所5：飛車か角は、裏返せる？", name: "駒を裏返す", squares: [], why: `${big ?? "飛車か角"}を、裏返せます。\n裏返すと、行けるマスが増えて、強くなります。` },
+    near: { ask: "見る所6：玉へ向かう駒を、増やせる？", name: "玉のまわりを攻める", squares: around(pos).map((s) => s.usi),
       why: `相手の玉のまわりへ行ける、あなたの駒は${now}枚です。\n${move ? `この手で、${now + gained(pos, move)}枚に増えます。` : "それを増やす手を、さがしましょう。"}` },
     other: { ask: "見る所に、当てはまるものなし", name: "次にそなえる", squares: [], why: `今すぐできる攻めは、ありません。\n${move ? "駒を損しないで、次にそなえる手を指します。" : "駒を損しない手なら、どれでもかまいません。"}` },
   }[goal];
 }
 
 // 迷ったときに見る順番
-export const ORDER = "1 詰ませられる？　2 取られそうな駒は？\n3 得して取れる駒は？　4 裏返せる？\n5 玉へ向かう駒を、増やせる？";
+export const ORDER = "1 詰ませられる？　2 自分の玉は危ない？\n3 取られそうな駒は？　4 得して取れる？\n5 裏返せる？　6 玉へ向かう駒を増やせる？";
 
 // 段階の始めに言うこと。番号は段階
 export const OPENING = {
   1: ["棒銀が成功した盤です。\nここから、相手の玉を詰ますまで指します。\nどこへ逃げても取られる形が「詰み」で、勝ちです。",
-    "自分の番が来るたびに、上から順に見ます。\n1 詰ませられる？\n2 取られそうな駒は？\n3 得して取れる駒は？",
-    "4 飛車か角は、裏返せる？\n5 玉へ向かう駒を、増やせる？\n最初に当てはまったことを、します。\nどれを見るかは、毎回お知らせします。"],
+    "自分の番が来るたびに、上から順に見ます。\n1 詰ませられる？\n2 自分の玉は、危ない？\n3 取られそうな駒は？",
+    "4 得して取れる駒は？\n5 飛車か角は、裏返せる？\n6 玉へ向かう駒を、増やせる？\n最初に当てはまったことを、します。"],
   2: ["今度は、見る所だけを言います。\nどの駒を、どこへ動かすかは、自分で考えます。"],
   3: [`今度は、何も言いません。相手も、少し強くなります。\n${ORDER}`],
 };
