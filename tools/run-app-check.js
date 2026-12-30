@@ -865,7 +865,8 @@ check("改変履歴: ホームにバージョンと更新日時が出て、変�
   assert.equal(names.length, parseInt(top.match(/\d+/)[0]));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/version-list.png` });
-  await button(page, "ホームへ");
+  assert.ok(await page.$eval("button", (e) => e.textContent === "ホーム" && e.getBoundingClientRect().bottom < 80)); // 履歴が長くなっても、開いてすぐ戻れる
+  await button(page, "ホーム");
   await see(page, "使い方");
 });
 

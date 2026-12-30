@@ -366,9 +366,8 @@ function drawHome() {
 }
 
 function versions() {
-  show("history", h("h1", {}, "改変履歴"),
-    ...VERSIONS.map(({ changes }, i) => h("div", { className: "card" }, h("b", {}, versionLine(i)[0]), h("p", {}, versionLine(i)[1]), h("ul", {}, ...changes.map((c) => h("li", {}, c))))),
-    btn("ホームへ", home));
+  show("history", h("div", { className: "top" }, btn("ホーム", home), h("h1", {}, "改変履歴")),
+    ...VERSIONS.map(({ changes }, i) => h("div", { className: "card" }, h("b", {}, versionLine(i)[0]), h("p", {}, versionLine(i)[1]), h("ul", {}, ...changes.map((c) => h("li", {}, c))))));
 }
 
 function startGame(moves = [], rated = { level: level().level }) {
