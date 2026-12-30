@@ -38,6 +38,10 @@ test("守らない相手は、4筋を守る手を指さない", () => {
   const m = split("4g4f 8c8d 2h4h 5c5d 4f4e 9c9d 4e4d");
   for (const no of ["4c4d", "3a4b", "4a3b", "2b3c", "6a5b"]) assert.equal(foeMove(MIGI, m, "open", [], [line(no, 90), line("1c1d", 0)]), "1c1d", no);
 });
+test("守らない相手は、飛車を1段前に出して横から4筋を守る手を指さない", () => {
+  const m = split("4g4f 8c8d 2h4h 6c6d 4f4e 7c7d 4e4d 1c1d 4d4c+");
+  assert.equal(foeMove(MIGI, m, "open", [], [line("8b8c", 90), line("9c9d", 0)]), "9c9d");
+});
 test("案内する手は、目標に合う手の先頭", async () => {
   const calm = { search: async () => ({ lines: [line("", 0)] }) };
   assert.deepEqual(await guide(MIGI, split("4g4f 8c8d"), [line("7g7f", 0)], calm), { goal: "rook", move: "2h4h" });
