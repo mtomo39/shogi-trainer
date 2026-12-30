@@ -9,6 +9,7 @@ import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, 
 import { browserFactory, Engine } from "./engine.mjs";
 import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
+import { createMiddle } from "./middle-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
 import { checkers, ESCAPES, kingUsi, safe, WAYS, wayOf } from "./escape.mjs";
@@ -425,6 +426,7 @@ function drawHome() {
     playButton(),
     h("h2", {}, "受け方の練習"),
     btn("王手の受け方を練習する", () => tryEscape()),
+    ...(middle.any() ? [h("h2", {}, "中盤の練習"), btn("次に何をするかを考える", middle.begin)] : []),
     ...cards(true),
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
     count > 0 ? btn(`今日のドリル（${count}問）`, () => drills(), "main") : null,
@@ -915,6 +917,7 @@ const practiceUi = { h, btn, head, show, table, playSteps, poseQuiz, showAnswer,
   state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves) => follow.from(moves) };
 const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
+const middle = createMiddle(practiceUi);
 
 // 棒銀を覚えたあとの2つ。合格の前でも、自分で選んで練習できる
 const beyond = {

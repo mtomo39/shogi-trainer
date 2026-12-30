@@ -73,6 +73,54 @@ const localDate = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() 
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const DRILL = { id: "g-2", moves: ["7g7f", "3c3d"], key: "k", kind: "material", bestScore: { cp: 30 }, stage: 0, due: "2026-01-01", graduated: false, history: [] };
 
+// 21手目に、8八へ来た馬を7九の銀で取れる対局
+const MIDDLE = () => ({ ...GAME("m"), moves: [..."7g7f 3c3d".split(" "), ...Array(4).fill(["2h3h", "8b7b", "3h2h", "7b8b"]).flat(), "2g2f", "2b8h+", "7i8h"],
+  evals: Array(22).fill({ score: { cp: -900 }, pv: [] }) });
+check("中盤: 有利不利、すること、手の順に答え、間違えると理由を見て考え直せる。記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [MIDDLE()] });
+  const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/middle${n}.png` }); };
+  await button(page, "次に何をするかを考える");
+  await see(page, "今は、有利？ 不利？", 20000);
+  await shot(1);
+  await button(page, "有利");
+  await see(page, "相手が8点多いです");
+  await shot(2);
+  await button(page, "もう一度考える");
+  await button(page, "不利");
+  await see(page, "だから、あなたが不利です。");
+  await shot(3);
+  await button(page, "次へ");
+  await see(page, "今、することは？");
+  await shot(4);
+  await button(page, "攻める駒\nを増やす");
+  await see(page, "今は、それではありません");
+  await shot(5);
+  await button(page, "もう一度考える");
+  await button(page, "駒を\n助ける");
+  await see(page, "そのとおりです");
+  await shot(6);
+  await button(page, "手を考える");
+  await shot(7);
+  await play(page, "9g", "9f");
+  await see(page, "説明 1 /", 20000);
+  await shot(8);
+  await toEnd(page);
+  await button(page, "もう一度考える");
+  await play(page, "7i", "8h");
+  await see(page, "良い手です", 20000);
+  await shot(9);
+  await button(page, "次の盤へ");
+  await see(page, "1問のうち、0問を1回で正解");
+  assert.deepEqual((await saved(page)).quizzes ?? [], []);
+  await button(page, "ホームへ");
+  await screen(page, "home");
+});
+check("中盤: 解析の終わった長い対局がなければ、ホームに出さない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [GAME("1")] });
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /中盤の練習/);
+});
 check("受け方: 王手を、取る・間に置く・逃げるで受ける", async ({ context, url }) => {
   const page = await open(context, url);
   const shot = (n) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/escape${n}.png` });
