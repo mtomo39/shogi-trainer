@@ -887,9 +887,40 @@ check("右四間: 最後に練習した戦法の目標が、対局に出る", as
   const page = await open(context, url);
   await seed(page, { ...migi({ stage: 2 }), practices: [{ ...RUN, id: "a" }, { ...RUN, id: "b", tactic: "migi" }] });
   await button(page, "レベル2の相手と対局する");
+  await button(page, "右四間飛車の案内つきで始める");
   await see(page, "右四間飛車の次の目標：歩を4六へ", 20000); // どの戦法の案内かがわかる
   await fits(page);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/guide.png` });
+});
+check("対局: 始めるときに、案内なしを選べて、開き直しても出ない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { ...migi({ stage: 2 }), practices: [{ ...RUN, id: "b", tactic: "migi" }] });
+  await button(page, "レベル2の相手と対局する");
+  await see(page, "案内を出しますか？");
+  assert.equal((await saved(page)).current, null); // 選ぶまで始めない
+  await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/choose.png` });
+  await button(page, "案内なしで始める");
+  const none = async () => {
+    await see(page, "1手目・あなたの番");
+    await new Promise((r) => setTimeout(r, 3000));
+    assert.doesNotMatch(await text(page), /次の目標/);
+  };
+  await none();
+  await page.reload();
+  await ready(page);
+  await button(page, "続きから");
+  await none();
+  page.on("dialog", (d) => d.accept());
+  await button(page, "投了");
+  await screen(page, "result");
+  assert.equal("guide" in (await saved(page)).games[0], false); // 記録の形は変えない
+});
+check("対局: 最後に練習した戦法に合格していれば、案内を訊かずに始まる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { ...course({ stage: 6, day: localDate(-20), passed: localDate(-3) }), practices: [RUN] });
+  await button(page, "レベル2の相手と対局する");
+  await screen(page, "game");
 });
 check("右四間: 言葉の説明と、段階4の目標だけの画面", async ({ context, url }) => {
   const page = await open(context, url);
