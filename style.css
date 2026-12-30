@@ -53,7 +53,8 @@ button:disabled:not(.cell, .piece) { opacity: .45; }
 .row { display: flex; gap: 8px; }
 .row > button { flex: 1; }
 
-.top { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 6px; }
+.top { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 6px; }
+.top h1 { flex: 1; min-width: 0; line-height: 1.2; }
 .top button:not(.cell) { min-height: 34px; padding: 0 8px; font-size: 13px; }
 .title { flex: 1; min-width: 0; line-height: 1.25; }
 .title b, .title small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

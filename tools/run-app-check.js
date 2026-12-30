@@ -289,7 +289,7 @@ check("レベル: 勝つと上がり、弱点と次の目標が出る", async ({
   await see(page, "あなたの勝ち");
   await button(page, "振り返る");
   await see(page, "レベル3に上がりました！", 15000);
-  await button(page, "ホームへ");
+  await button(page, "ホーム");
   await see(page, "レベル3の相手と対局する");
 });
 // 4四の角を取られるまま放っておく。10手目からの局面で基礎練習を作れる
@@ -869,7 +869,7 @@ check("棒銀: このまま最後まで指すと、レベルに数えない対�
   assert.ok(current.moves.length >= 10 && !("level" in current));
   await button(page, "投了");
   await see(page, "あと3局指すと", 60000);
-  await button(page, "ホームへ");
+  await button(page, "ホーム");
   const file = await saved(page);
   assert.equal(file.games.length, 1);
   assert.ok(file.games[0].drops);
@@ -898,6 +898,35 @@ check("改変履歴: ホームにバージョンと更新日時が出て、変�
   assert.ok(await page.$eval("button", (e) => e.textContent === "ホーム" && e.getBoundingClientRect().bottom < 80)); // 履歴が長くなっても、開いてすぐ戻れる
   await button(page, "ホーム");
   await see(page, "使い方");
+});
+
+check("ホームに戻るボタン: 盤のない画面でも、一番上にある", async ({ context, url }) => {
+  const page = await open(context, url);
+  const top = async (name) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/top-${name}.png` });
+    const [first, bottom, wide, homes] = await page.evaluate(() => { const bs = [...document.querySelectorAll("#app button")];
+      return [bs[0].textContent, bs[0].getBoundingClientRect().bottom, document.documentElement.scrollWidth <= innerWidth, bs.filter((b) => /^ホーム|^やめる/.test(b.textContent)).length]; });
+    assert.ok(first === "ホーム" && bottom < 80 && wide && homes === 1, `${name}: ${first} ${bottom} ${wide} ${homes}`);
+  };
+  const back = async () => { await button(page, "ホーム"); await screen(page, "home"); };
+  await seed(page, { games: Array.from({ length: 5 }, (_, i) => ({ ...WEAK_GAME, id: `w${i}` })) });
+  await button(page, "直し方を見る"); await top("coach"); await back();
+  await button(page, "前とくらべる"); await top("compare"); await back();
+  await button(page, "前の段階・言葉の意味"); await top("menu"); await back();
+  await button(page, "合言葉を入れる"); await top("link"); await back();
+  await button(page, "過去の対局"); await top("history");
+  await tap(page, ".list button"); await screen(page, "result"); await top("result"); await back();
+  await button(page, "直し方を見る");
+  await button(page, "基礎練習をする");
+  for (let end = false; !end;) { // 答えを見ながら最後の問題まで進む
+    await button(page, "答え合わせ");
+    for (let shown = false; !shown;) {
+      const next = await page.waitForFunction(() => ["いない", "答えを見る", "次の問題", "おわり"].find((t) => [...document.querySelectorAll("button")].some((b) => b.textContent === t)), { timeout: 5000 }).then((v) => v.jsonValue());
+      await button(page, next);
+      shown = next === "次の問題" || next === "おわり"; end = next === "おわり";
+    }
+  }
+  await screen(page, "coach"); await top("quiz-done"); await back();
 });
 
 // ---- 棒銀のその先 ----
@@ -1123,7 +1152,7 @@ check("共有: 通信が切れても対局でき、戻ると送られる", async
   await see(page, "3手目・あなたの番", 15000);
   await page.evaluate(() => { window.confirm = () => true; });
   await button(page, "投了");
-  await button(page, "ホームへ");
+  await button(page, "ホーム");
   await see(page, "まだ送っていない記録が1件あります");
   d.down = false;
   await page.evaluate(() => dispatchEvent(new Event("online")));
@@ -1160,7 +1189,7 @@ check("共有: 合言葉がちがえば入れ直せて、記録は残る", async
     await button(page, "つなぐ");
     await see(page, "英数字16文字以上");
   }
-  await button(page, "やめる");
+  await button(page, "ホーム");
   await link(page, "wrongcode00000000");
   await see(page, "合言葉がちがいます");
   assert.equal((await saved(page)).games.length, 1);
@@ -1361,7 +1390,7 @@ check("先生: 最近の弱点がなくても、前とくらべられる", async
   await seed(page, { games: [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].map((n, i) => MISSES(String(i), n)) });
   await button(page, "前とくらべる");
   await see(page, "前の6局で6回、最近の10局で0回です。へっています。");
-  await button(page, "ホームへ");
+  await button(page, "ホーム");
   await screen(page, "home");
 });
 check("一覧: 記録がなければボタンを出さない", async ({ context, url }) => {

@@ -4,7 +4,7 @@ import { addMissing, exchange, newLink, openLink, saveLink, stamp } from "./sync
 
 const CODE = /^[A-Za-z0-9-]{16,}$/; // iPhone が作るパスワードにはハイフンが入る
 
-export function createShare({ h, btn, show, home, redraw, isHome, save, setNotice, store }) {
+export function createShare({ h, btn, head, show, home, redraw, isHome, save, setNotice, store }) {
   let link = null; // 合言葉を入れていなければ null
   let trouble = null; // "code"（合言葉が違う）か "full"（端末がいっぱい）
   let busy = false, again = false;
@@ -73,9 +73,9 @@ export function createShare({ h, btn, show, home, redraw, isHome, save, setNotic
       try { keep(); } catch { trouble = "full"; }
       home();
     };
-    show("link", h("h1", {}, "合言葉を入れる"), h("p", {}, "今まで使っていた端末から、先に入れてください。"),
+    show("link", head("合言葉を入れる"), h("p", {}, "今まで使っていた端末から、先に入れてください。"),
       h("p", {}, "一度入れれば、この端末では次から入れなくてかまいません。"),
-      h("form", { onsubmit: connect }, input, h("button", { className: "main" }, "つなぐ")), wrong, btn("やめる", home));
+      h("form", { onsubmit: connect }, input, h("button", { className: "main" }, "つなぐ")), wrong);
   }
 
   addEventListener("online", run);

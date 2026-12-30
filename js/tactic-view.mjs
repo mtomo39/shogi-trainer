@@ -137,7 +137,7 @@ export function playRun(ui, t, { moves, run, label, helped, lost = "", withWords
 }
 
 export function createPractice(ui, tactic) {
-  const { h, btn, engine, home, save, table, today } = ui;
+  const { h, btn, head, engine, home, save, table, today } = ui;
   const { id, label: named } = tactic, name = COURSES[id];
   const course = () => ui.state()[id];
   const setCourse = (next) => { ui.state()[id] = next; return save(); };
@@ -163,14 +163,13 @@ export function createPractice(ui, tactic) {
   function menu() {
     const c = course();
     const word = (id) => btn(WORDS[id].title, () => showWord(table("bogin", home), [], id, btn("もどる", menu, "main")));
-    ui.show("menu", h("h1", {}, named),
+    ui.show("menu", head(named),
       ...STAGES.map((name, i) => {
         const done = i + 1 < c.stage || c.passed;
         return h("div", { className: "card" }, h("b", {}, `段階${i + 1}　${done ? "終わり" : i + 1 === c.stage ? "今ここ" : "これから"}`), h("p", {}, name),
           done ? btn("やり直す", () => start(i + 1)) : null);
       }),
-      h("p", {}, "言葉の意味"), h("div", { className: "words" }, btn(`${name}ってなに？`, () => showIntro(table("bogin", home), menu, btn("もどる", menu, "main"))), ...tactic.words.map(word)),
-      btn("ホームへ", home));
+      h("p", {}, "言葉の意味"), h("div", { className: "words" }, btn(`${name}ってなに？`, () => showIntro(table("bogin", home), menu, btn("もどる", menu, "main"))), ...tactic.words.map(word)));
   }
 
   // 1回の練習。指した手は記録に残すが、閉じたら最初から。again は「もう1回」で、段階の始めの説明を出さない
