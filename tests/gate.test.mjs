@@ -84,3 +84,8 @@ test("検査で断ったときは実行を失敗にしない。そのかわり�
   assert.match(job("publish"), /\n    if: .*&& needs\.check\.outputs\.passed == 'true'\n/);
   assert.match(job("report"), /needs\.check\.outputs\.passed == 'true' && 'success' \|\| 'failure'/);
 });
+test("関所: main は直接変えられないので、取り消しも申し込みで入れる", () => {
+  const yml = fs.readFileSync(new URL("../.github/workflows/gate.yml", import.meta.url), "utf8");
+  assert.doesNotMatch(yml, /push origin (HEAD:)?main/);
+  assert.match(yml.split(/\r?\n  revert:\r?\n/)[1], /context=関所[\s\S]*pulls\/\$pr\/merge/);
+});

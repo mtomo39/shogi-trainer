@@ -172,6 +172,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      pull-requests: write
+      statuses: write
       pages: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -186,7 +188,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git revert --no-edit "$BAD"
-          git push origin main
-          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          head=$(git rev-parse HEAD)
+          git push origin "HEAD:refs/heads/revert-$BAD"
+          pr=$(gh api "repos/$REPO/pulls" -f title="取り消し: 公開ページの確認に通らなかった" -f head="revert-$BAD" -f base=main --jq .number)
+          # main に入れるには「関所」の合格が要る。前に公開していた中身に戻すだけなので、調べ直さない
+          gh api "repos/$REPO/statuses/$head" -f state=success -f context=関所 > /dev/null
+          for _ in $(seq 10); do # 申し込みを出した直後は、まだ入れられないことがある
+            sleep 3
+            sha=$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=squash -f sha="$head" --jq .sha) && break || sha= # 断られたときの返事を、番号と取り違えない
+          done
+          [ -n "$sha" ]
+          echo "SHA=$sha" >> "$GITHUB_ENV"
       - name: 公開ページを作り直す
         run: *rebuild
