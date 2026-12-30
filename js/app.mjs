@@ -9,7 +9,7 @@ import { browserFactory, Engine } from "./engine.mjs";
 import { createFollow } from "./follow-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
-import { CONCEPTS, makeQuiz, makeReach } from "./coach.mjs";
+import { castleSlip, CONCEPTS, makeQuiz, makeReach } from "./coach.mjs";
 import { diagnose } from "./diagnose.mjs";
 import { judgeLevel, LEVEL_MAX } from "./level.mjs";
 import { MIGI } from "./migi.mjs";
@@ -19,7 +19,7 @@ import { matesWithin } from "./score.mjs";
 import { createShare } from "./share.mjs";
 import { createSwitch, SWITCH } from "./switch-view.mjs";
 import { guide, SEARCH, tell } from "./tactic.mjs";
-import { createPractice } from "./tactic-view.mjs";
+import { createPractice, moveHint, moveMarks } from "./tactic-view.mjs";
 import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, explainLast, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
@@ -158,9 +158,47 @@ function failsOf({ id, fails }, back) {
   return shown.length === 0 ? null : () => lesson(shown, 0, back);
 }
 
+// 玉を安全な所へ動かす手順の説明。終わりから、自分で動かす練習へ進める
+function castleDemo(back) {
+  const { demo } = CONCEPTS.castle;
+  playSteps(table("teach", home), demo.moves, demo, back, [btn("もどる", back), btn("自分で動かしてみる", () => tryCastle(back), "main")]);
+}
+
+// 同じ手順を、自分の番だけ指す。1回目の間違いは思いちがいを言い、2回目からは答えの駒とマスに色を付ける
+function tryCastle(back) {
+  const t = table("teach", home), { title, moves, asks, steps } = CONCEPTS.castle.demo;
+  function turn(i, missed = 0) {
+    if (i >= moves.length) {
+      t.say("できました！", title);
+      t.side.textContent = "";
+      t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST, marks: steps.at(-1).marks });
+      t.talk(steps.at(-1).text.split("\n").slice(1).join("\n")); // 1行目は、指す前の言い方
+      return t.buttons(btn("もう一度", () => turn(0)), btn("もどる", back, "main"));
+    }
+    const done = moves.slice(0, i), pos = positionFrom(done), want = moves[i];
+    t.say(title, missed > 1 ? moveHint(want) : "自分で動かす");
+    t.side.textContent = `${i / 2 + 1} / ${asks.length}`;
+    t.talk(asks[i / 2]);
+    t.show({ pos, canMove: true, assist: NO_ASSIST, lastMove: done.at(-1), ...(missed > 1 && { marks: moveMarks(want) }) });
+    t.ask((usi) => {
+      if (usi === want) { // 自分の手を見せてから、相手の手を出す
+        t.say(title, "合っています");
+        t.show({ pos: positionFrom([...done, usi]), canMove: false, assist: NO_ASSIST, lastMove: usi });
+        t.buttons();
+        return setTimeout(() => { if (t.id === visit) turn(i + 2); }, 700);
+      }
+      t.say(title, "ちがう手です");
+      t.talk(castleSlip(pos, want, usi));
+      t.show({ pos: positionFrom([...done, usi]), canMove: false, assist: NO_ASSIST, lastMove: usi });
+      t.buttons(btn("もどる", back), btn("もう一度", () => turn(i, missed + 1), "main"));
+    }, btn("もどる", back));
+  }
+  turn(0);
+}
+
 // わかった所と、まだの所。before があれば、変わったことも知らせる
 function youCard(back, before = null) {
-  const list = understand(store.state), { demo } = CONCEPTS.castle, known = list.filter((x) => x.status === "known"), unsure = list.filter((x) => x.status === "unsure");
+  const list = understand(store.state), known = list.filter((x) => x.status === "known"), unsure = list.filter((x) => x.status === "unsure");
   const yet = [...list.filter((x) => x.status === "back"), ...list.filter((x) => x.status === "yet")];
   if (unsure.length === list.length) return null;
   const castle = list.find((x) => x.id === "castle").status !== "known"; // 判定が出る前でも、手順は見られる
@@ -174,7 +212,7 @@ function youCard(back, before = null) {
     yet.length > 0 ? h("p", {}, "まだ") : null, yet.length > 0 ? h("ul", {}, ...yet.slice(0, YET_MAX).map(item)) : null,
     yet.length > YET_MAX ? h("small", {}, `ほかに${yet.length - YET_MAX}つあります。`) : null,
     unsure.length > 0 ? h("small", {}, `場面が少なくて、まだ判断できないもの：${unsure.length}つ`) : null,
-    castle ? btn(demo.label, () => playSteps(table("teach", home), demo.moves, demo, back, [btn("もどる", back, "main")])) : null);
+    castle ? btn(CONCEPTS.castle.demo.label, () => castleDemo(back)) : null);
 }
 
 // 次にやることを1つだけ出す
@@ -206,7 +244,7 @@ function coach(topic) {
       canReach(root) ? btn(`${NAMES[root.type]}の動きを練習する`, () => practiceReach(root.type, topic)) : null) : null,
     makeQuiz(id, store.state.games, 1).length > 0 ? btn("基礎練習をする", () => practice(id, topic), "main") : playButton(),
     see ? btn("自分の失敗を盤で見る", see) : null,
-    demo ? btn(demo.label, () => playSteps(table("teach", home), demo.moves, demo, here, [btn("もどる", here, "main")])) : null,
+    demo ? btn(demo.label, () => castleDemo(here)) : null,
     h("small", {}, "盤とエンジンの点数から決めた推定です。"),
     btn("ホームへ", home));
 }

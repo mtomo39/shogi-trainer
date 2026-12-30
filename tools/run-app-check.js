@@ -1304,6 +1304,23 @@ check("判定: 玉が動いていない対局は、40手目の盤を見せる", 
   await see(page, "玉は左へ2マス動き");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/castle.png`, fullPage: true });
   await fits(page);
+  await button(page, "自分で動かしてみる");
+  await see(page, "7筋の歩を1マス進めてください。");
+  await play(page, "2g", "2f");
+  await see(page, "動かすのは、7筋の歩です。");
+  await button(page, "もう一度");
+  await play(page, "2g", "2f");
+  await button(page, "もう一度");
+  assert.deepEqual(await list(page, ".hit"), ["7f"]);
+  await fits(page);
+  await shoot(page, "castle-try");
+  for (const [i, m] of ["7g7f", "5i6h", "8h7g", "6h7h", "6i6h"].entries()) {
+    await see(page, `${i + 1} / 5`);
+    await play(page, m.slice(0, 2), m.slice(2));
+  }
+  await see(page, "できました！");
+  await fits(page);
+  await shoot(page, "castle-done");
   await button(page, "もどる");
   await see(page, "玉を守る前に、戦いを始めている");
 });
