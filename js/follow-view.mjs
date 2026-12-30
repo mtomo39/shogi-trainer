@@ -37,7 +37,7 @@ export function createFollow(ui) {
     });
 
     function ask({ goal, move }, note, played, view) {
-      const pos = positionFrom(moves), told = tellFollow(pos, goal, step || goal === "defend" ? move : undefined), red = goal === "defend" || goal === "mate";
+      const pos = positionFrom(moves), told = tellFollow(pos, goal, step || goal === "defend" ? move : undefined), red = goal === "guard" || goal === "defend" || goal === "mate";
       const text = [note, told.why, step && describe(pos, move, false)].filter(Boolean).join("\n");
       withWords(t, moves, text, () => {
         view({ canMove: true, marks: { ...((red || !step) && paint(told.squares, red ? "missed" : "hit")), ...(step && moveMarks(move)) } });

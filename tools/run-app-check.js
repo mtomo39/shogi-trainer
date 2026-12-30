@@ -76,6 +76,57 @@ const DRILL = { id: "g-2", moves: ["7g7f", "3c3d"], key: "k", kind: "material", 
 // 21手目に、8八へ来た馬を7九の銀で取れる対局
 const MIDDLE = () => ({ ...GAME("m"), moves: [..."7g7f 3c3d".split(" "), ...Array(4).fill(["2h3h", "8b7b", "3h2h", "7b8b"]).flat(), "2g2f", "2b8h+", "7i8h"],
   evals: Array(22).fill({ score: { cp: -900 }, pv: [] }) });
+check("詰めろ: 気づいて受ける。間違えると詰みを見せて考え直せる。記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url);
+  await page.evaluateOnNewDocument(() => { Math.random = () => 0; }); // 詰めろの盤3つ、大丈夫な盤2つの順になる
+  await page.reload();
+  await ready(page);
+  const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/threat${n}.png` }); };
+  await button(page, "詰めろに気づく練習をする");
+  await see(page, "次に、玉は詰まされる？");
+  await shot(1);
+  await button(page, "まだ大丈夫");
+  await see(page, "これが「詰めろ」です。");
+  await shot(2);
+  await button(page, "受ける手を考える");
+  await shot(3);
+  await play(page, "9g", "9f");
+  await see(page, "まだ、詰まされます");
+  await shot(4);
+  await button(page, "もう一度考える");
+  await button(page, "答えを見る");
+  await see(page, "相手の次の1手では、もう詰みません");
+  await shot(5);
+  for (let i = 0; i < 2; i++) {
+    await button(page, "次の盤へ");
+    await button(page, "詰まされる");
+    await button(page, "受ける手を考える");
+    assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /答えを見る/); // 間違える前は出さない
+    await button(page, "ホーム");
+    await screen(page, "home");
+    if (i === 0) { await button(page, "詰めろに気づく練習をする"); await button(page, "詰まされる"); await button(page, "受ける手を考える");
+      await play(page, "9g", "9f"); await button(page, "もう一度考える"); await button(page, "答えを見る"); }
+  }
+  assert.deepEqual((await saved(page))?.quizzes ?? [], []);
+});
+check("詰めろ: 1手では詰まない盤では、王手への逃げ方を見せ、5つで終わる", async ({ context, url }) => {
+  const page = await open(context, url);
+  await button(page, "詰めろに気づく練習をする");
+  for (let i = 1, safe = 0; i <= 5; i++) {
+    await see(page, `${i} / 5`);
+    await button(page, "まだ大丈夫");
+    if (await page.evaluate(() => document.body.innerText.includes("受ける手を考える"))) {
+      await button(page, "受ける手を考える");
+      await button(page, "答えを見る");
+    } else {
+      await see(page, "詰みません。");
+      await fits(page);
+      if (process.env.SHOT && safe++ === 0) await page.screenshot({ path: `${process.env.SHOT}/threat6.png` });
+    }
+    await button(page, i < 5 ? "次の盤へ" : "おわり");
+  }
+  await see(page, "5問のうち、2問を1回で正解");
+});
 check("中盤: 有利不利、すること、手の順に答え、間違えると理由を見て考え直せる。記録は増えない", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { games: [MIDDLE()] });
@@ -399,14 +450,14 @@ check("止めて教える: 続けて悪い手を指すと止まり、取られ�
   await fits(page);
   await shot(2);
   await button(page, "次へ");
-  await see(page, "見る所2です");
+  await see(page, "見る所3です");
   await fits(page);
   await shot(3);
   await tap(page, sq("4d"));
   await button(page, "答え合わせ");
   await see(page, "見えています");
   await button(page, "次へ");
-  await see(page, "見る所2：取られそうな駒は？");
+  await see(page, "見る所3：取られそうな駒は？");
   assert.deepEqual(await list(page, ".cell.missed"), ["4d"]);
   await fits(page);
   await shot(4);

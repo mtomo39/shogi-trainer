@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACTIONS, facts, mateNext, pickBoards, planMiddle, sideOf, tellAction, tellFacts } from "../js/middle.mjs";
+import { ACTIONS, facts, pickBoards, planMiddle, sideOf, tellAction, tellFacts } from "../js/middle.mjs";
 import { fits } from "../js/follow.mjs";
-import { legalMoves, positionFrom } from "../js/rules.mjs";
+import { legalMoves, mateIn1, mateNext, positionFrom } from "../js/rules.mjs";
 import { Position } from "../vendor/tsshogi/position.mjs";
 
 const split = (text) => text.split(" ").filter(Boolean);
@@ -25,6 +25,7 @@ test("自分が1回休むと1手で詰む盤だけを、詰めろと言う", () 
   assert.equal(at("4k4/9/9/9/9/9/4p4/9/4K4 b g 1"), "G*5h");
   assert.equal(at("4k4/9/9/9/9/9/9/9/4K4 b g 1"), null); // 金を支える駒がない
   assert.equal(mateNext(new Position()), null);
+  assert.equal(at("4k4/9/9/9/9/9/4p4/4g4/4K4 b g 1"), null); // 王手されているときは、詰めろと言わない
 });
 const loose = split("2g2f 3c3d 7g7f 2b8h+"); // 8八に馬。7九の銀で取れる
 test("取られそうな駒と取れる駒があり、1手で両方できるなら、どちらを選んでも正しい", () => {
@@ -43,6 +44,12 @@ test("攻める手は、いちばん良い手とほぼ同じ評価のものだ�
   assert.ok(attack);
   assert.equal(planMiddle(open, [line("6i7h", 50), line(attack, 0)]).ways[0].move, attack);
   assert.equal(planMiddle(open, [line("6i7h", 50), line(attack, -150)]), null);
+});
+test("詰めろの盤では、受けになっている手だけをすすめる", () => {
+  const moves = split("2g2f 3c3d 3i4h 8c8d 5i5h 8d8e 2h1h 8e8f 8g8f 8b8f 9g9f 8f8d 8i9g P*8g 1g1f 8g8h+ P*8e 8h7i 2i1g 7i6i 5h6i 2b7g+");
+  const pos = positionFrom(moves), saves = legalMoves(pos).filter((m) => fits(pos, "guard", m)), bad = legalMoves(pos).find((m) => !fits(pos, "guard", m));
+  assert.equal(planMiddle(moves, [line(bad, 100)]), null);
+  assert.deepEqual(planMiddle(moves, [line(bad, 100), line(saves[0], 90)]).ways[0], { action: "guard", move: saves[0], squares: ["6h"] });
 });
 const game = (moves, cps, drops = []) => ({ moves, drops, evals: [...moves, ""].map((_, i) => ({ score: { cp: cps(i) }, pv: [] })) });
 const long = Array.from({ length: 40 }, (_, i) => ["2h3h", "8b7b", "3h2h", "7b8b"][i % 4]);
