@@ -328,6 +328,7 @@ check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ co
   await button(page, "自分の失敗を盤で見る");
   await see(page, "これが、11手目の、あなたの手です。", 10000);
 });
+check("盤: 公開ページでだけ、わざと落ちる（元に戻るかの試し）", async ({ url }) => assert.ok(!url.includes("github.io"), "わざと落とした"));
 check("盤: 外に数字が出て、マスの列と段に合う", async ({ context, url }) => {
   const page = await startGame(context, url);
   const [files, ranks, off] = await page.evaluate(() => {
