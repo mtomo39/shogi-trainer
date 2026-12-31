@@ -149,8 +149,8 @@ export function passed(pos) {
 }
 
 // 手番の側が、1手で詰ませる手。なければ null。歩を打つ詰みは反則なので数えない
-export const mateIn1 = (pos) => legalMoves(pos).find((usi) => {
-  if (usi.startsWith("P*")) return false;
+export const mateIn1 = (pos, to = null) => legalMoves(pos).find((usi) => {
+  if (usi.startsWith("P*") || (to && usi.slice(2, 4) !== to)) return false;
   const next = pos.clone();
   next.doMove(next.createMoveByUSI(usi));
   return next.checked && legalMoves(next).length === 0;
@@ -158,3 +158,26 @@ export const mateIn1 = (pos) => legalMoves(pos).find((usi) => {
 
 // 詰めろ。手番の側が1回休んだら、相手が1手で詰ませる手。王手されているときは、休めないので数えない
 export const mateNext = (pos) => (pos.checked ? null : mateIn1(passed(pos)));
+
+// 手番の側が3手以内で詰ませる手順（1手か3手）。なければ null。相手の受けは全部調べる。to があれば、1手目をそのマスへの手にしぼる
+export function mateIn3(pos, to = null) {
+  const quick = mateIn1(pos, to);
+  if (quick) return [quick];
+  const checks = legalMoves(pos).filter((usi) => !to || usi.slice(2, 4) === to).map((usi) => {
+    const next = pos.clone();
+    next.doMove(next.createMoveByUSI(usi));
+    return next.checked ? { usi, next, replies: legalMoves(next) } : null;
+  }).filter((c) => c && c.replies.length > 0).sort((a, b) => a.replies.length - b.replies.length);
+  for (const { usi, next, replies } of checks) {
+    let line = null;
+    const all = replies.every((reply) => {
+      const last = next.clone();
+      last.doMove(last.createMoveByUSI(reply));
+      const mate = mateIn1(last);
+      if (mate) line = [usi, reply, mate];
+      return mate;
+    });
+    if (all) return line;
+  }
+  return null;
+}
