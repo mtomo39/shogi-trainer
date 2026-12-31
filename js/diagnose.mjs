@@ -2,6 +2,7 @@
 import { CP_CAP, DROP_MIN, LEVEL_GAMES, LOSS_MIN, MATE_MAX } from "./config.mjs";
 import { exchangeGain, passed, pieceValue, positionFrom, takeable } from "./rules.mjs";
 import { flip, matesWithin, toCp } from "./score.mjs";
+import { helped, undone } from "./log.mjs";
 import { Square } from "../vendor/tsshogi/square.mjs";
 
 const HOME = Square.newByUSI("5i");
@@ -10,14 +11,22 @@ const COST_MAX = 1000; // 1回の失敗で数える損の上限。詰みだけ�
 
 const LOSING = ["target", "land", "guard"]; // 駒をただで取られる失敗
 
-// 1局の失敗 fails と、その力が要った場面 scenes。scenes の id は understand.mjs の TOPICS
+// 1局の失敗 fails と、その力が要った場面 scenes。scenes の id は understand.mjs の TOPICS。もどした悪い手も数え、その失敗には game（その手で終わる対局）が付く
 function find(game) {
+  const { fails, scenes } = walk(game), help = helped(game);
+  const all = undone(game).map((g) => ({ g, ...walk(g, g.moves.length - 1) }));
+  return { fails: [...fails, ...all.flatMap(({ g, fails: list }) => list.map((f) => ({ ...f, game: g })))],
+    scenes: [...scenes.map((s) => ({ ...s, helped: help.has(s.ply) })), ...all.flatMap((x) => x.scenes)].sort((a, b) => a.ply - b.ply) };
+}
+
+// from から後の、自分の手を調べる
+function walk(game, from = 0) {
   const fails = [], scenes = [];
   const pos = positionFrom([]);
   for (let ply = 0; ply < game.moves.length; ply++) {
     const usi = game.moves[ply], move = pos.createMoveByUSI(usi);
-    if (ply % 2 === 1) { pos.doMove(move); continue; }
-    if (ply === HOME_PLY) {
+    if (ply % 2 === 1 || ply < from) { pos.doMove(move); continue; }
+    if (ply === HOME_PLY && from === 0) {
       const home = pos.board.at(HOME)?.type === "king" && pos.board.at(HOME).color === "black";
       scenes.push({ id: "castle", ply, ok: !home });
       if (home) fails.push({ id: "castle", ply, drop: DROP_MIN });
@@ -63,7 +72,7 @@ export function diagnose(games, { castle = true } = {}) {
   const recent = games.filter((g) => g.drops).slice(-LEVEL_GAMES);
   const groups = {};
   for (const game of recent) {
-    for (const f of moments(game).fails) if (castle || f.id !== "castle") (groups[f.id] ??= []).push({ ...f, game });
+    for (const f of moments(game).fails) if (castle || f.id !== "castle") (groups[f.id] ??= []).push({ game, ...f });
   }
   const cost = (fails) => fails.reduce((sum, f) => sum + Math.max(DROP_MIN, Math.min(COST_MAX, f.drop)), 0);
   return Object.entries(groups).map(([id, fails]) => ({ id, fails, games: recent.length }))

@@ -1,3 +1,4 @@
+import { undone } from "./log.mjs";
 import { ANALYSIS_MS, CANDIDATES, DAILY_MAX, INTERVALS, LOSS_MIN, LOSS_PLIES, MATE_MAX, OK_GAP } from "./config.mjs";
 import { pickForDrill } from "./blunder.mjs";
 import { fits, reach } from "./follow.mjs";
@@ -16,13 +17,15 @@ export function addDays(date, n) {
 export function makeDrills(game, existing, today, focus = null) {
   const keys = new Set(existing.map((d) => d.key));
   const result = [];
-  for (const { ply, kind } of pickForDrill(game.drops, focus)) {
-    const moves = game.moves.slice(0, ply);
+  // もどした悪い手も、同じように問題にする
+  const from = new Map([game, ...undone(game)].flatMap((g) => g.drops.map((d) => [d, g])));
+  for (const drop of pickForDrill([...from.keys()], focus)) {
+    const { ply, kind } = drop, source = from.get(drop), moves = source.moves.slice(0, ply);
     const key = positionKey(positionFrom(moves));
     if (keys.has(key)) continue;
     keys.add(key);
     result.push({
-      id: `${game.id}-${ply}`, moves, key, kind, bestScore: game.evals[ply].score,
+      id: `${source.id}-${ply}`, moves, key, kind, bestScore: source.evals[ply].score,
       stage: 0, due: today, graduated: false, history: [],
     });
   }
