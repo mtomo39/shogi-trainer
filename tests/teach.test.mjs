@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describe, explain, explainLast, hint, surelyGains } from "../js/teach.mjs";
+import { describe, explain, hint, surelyGains } from "../js/teach.mjs";
 import { positionFrom } from "../js/rules.mjs";
 
 const MATE_IN_1 = "2h4h 5c5d 2g2f 6a6b 4h1h 2c2d 5i5h 4c4d 7g7f 8b9b 8h4d 4a3b 6i7h 1c1d 4d6b+ 5a4a".split(" "); // G*5b で詰み
@@ -106,15 +106,6 @@ test("どの画面の文も、4行に収まる長さ", () => {
   for (const { text } of cases.flatMap((e) => e.steps)) {
     assert.ok(text.split("\n").reduce((n, l) => n + Math.ceil(l.length / 25), 0) <= 4, text);
   }
-});
-test("今の手の解説: 悪手なら理由を、悪手でなければそのことと、ほかの手を話す", () => {
-  assert.deepEqual(explainLast(OPEN, drop({ bad: true })), explain(OPEN, drop({ bad: true })));
-  const other = explainLast(OPEN, drop({ bad: false, kind: null, move: "2g2f", best: ["8h2b+"], line: [] }));
-  assert.equal(other.title, "悪い手ではありません");
-  assert.match(all(other), /3手目.*大きく悪い所は、見つかりませんでした.*ほかに、こう指すこともできました.*2二の角を取って/s);
-  const same = explainLast(OPEN, drop({ bad: false, kind: null, move: "2g2f", best: ["2g2f"], line: [] }));
-  assert.match(all(same), /いちばん良いと見た手と、同じです/);
-  assert.doesNotMatch(all(same), /ほかに/);
 });
 
 test("駒のドリルは、いちばん良い手をさがすと言う", () =>

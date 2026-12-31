@@ -10,11 +10,11 @@ import { askText, outcome, resultText, resultTitle } from "./whatif.mjs";
 
 const NO_ASSIST = { attacks: false, threatened: false };
 
-// moves は悪かった手の直前まで、drop はその手。ending は終わりのボタンを作る関数で、見つけた手を渡す。note は、見つけたあとに添える文
+// moves は悪かった手の直前まで、drop はその手。ending は終わりのボタンを作る関数で、見つけた手を渡す。note は、見つけたあとに添える文。log は、ためしたことを記録に残す関数
 export function createWhatIf(ui) {
   const { btn, engine, isCurrent, playSteps } = ui;
 
-  return function whatIf(t, moves, drop, ending, note = "") {
+  return function whatIf(t, moves, drop, ending, { note = "", log = () => {} } = {}) {
     const best = drop.best[0];
     let tries = []; // 今の悪い手について、試した結果
     const view = (at, more = {}) => t.show({ pos: positionFrom(at), canMove: false, assist: NO_ASSIST, lastMove: at.at(-1), ...more });
@@ -61,6 +61,7 @@ export function createWhatIf(ui) {
     }
     function finish(from, played, result, side) {
       tries = [...tries.filter((r) => r.first !== played[2]), { ...result, first: played[2] }]; // 同じ手は1通りに数える
+      log({ t: "try", ply: moves.length, moves: played, kind: result.kind });
       view([...moves, ...played], { arrow: true });
       const [last] = played.slice(-1), foe = played.length % 2 === 0;
       t.say(resultTitle(result), `${tries.length}通り目`);
@@ -83,6 +84,7 @@ export function createWhatIf(ui) {
       const at = [...moves, usi];
       if (legalMoves(positionFrom(at)).length === 0) return show(usi, "詰ませました");
       return think(at, () => reviewMove(at, engine), (found) => {
+        log({ t: "again", ply: moves.length, move: usi, bad: found.bad });
         if (!found.bad) return show(usi, "良い手です");
         tries = [];
         return flow({ ...found, best: drop.best });

@@ -64,6 +64,8 @@ button:disabled:not(.cell, .piece) { opacity: .45; }
 .bar { display: flex; gap: 8px; height: 58px; padding: 6px 8px; }
 #app .bar > button { flex: 1; padding: 0 6px; white-space: pre-line; line-height: 18px; }
 #app .bar > .main { flex: 2; }
+.bar.choices { display: grid; grid-template-columns: repeat(3, 1fr); height: 112px; }
+.talk.short { height: 30px; }
 
 /* 説明を読む画面。盤を小さくして、文章の場所を空ける */
 .talk { height: 84px; margin: 0; padding: 4px 10px; overflow-y: auto; white-space: pre-line; font-size: 14px; line-height: 19px; }

@@ -2,6 +2,7 @@
 import { BACK_FAILS, KNOWN_RATE, LEVEL_GAMES, SCENES_MAX, SCENES_MIN } from "./config.mjs";
 import { CHECK, COURSES, FOLLOW, FOLLOW_LAST, followStage, GOAL_ONLY, status as courseStatus } from "./course.mjs";
 import { moments } from "./diagnose.mjs";
+import { judged } from "./log.mjs";
 
 // 習う順番。後ろに足していく。concepts は直し方（coach.mjs）。after の戦法に合格するまでは、次にやることに出さない
 export const TOPICS = [
@@ -51,15 +52,16 @@ function judgeCourse(state, id) {
 
 // shortcut: 開いたときに全部の対局を調べる（PCで200局に約1.3秒）。待たされるようになったら、対局ごとの場面を保存する
 export function understand(state) {
-  const games = state.games.filter((g) => g.drops && !g.assist);
+  const games = state.games.filter((g) => g.drops && (g.log || !g.assist)); // 前の版の補助つきの対局は、どの手で助けを見たかがわからない
+  const seen = (g, id) => moments(g).scenes.filter((s) => s.id === id && !(s.helped && s.ok)).map((s) => s.ok); // 助けを見てできた場面は、数えない
   return TOPICS.map((topic) => {
     const { id, concepts } = topic;
     if (Object.hasOwn(COURSES, id)) return { ...topic, status: judgeCourse(state, id), fails: [] };
     if (id === FOLLOW) return { ...topic, status: followStage(state.practices) > FOLLOW_LAST ? "known" : state.practices.some((p) => p.tactic === FOLLOW && !p.base) ? "yet" : "unsure", fails: [] };
-    if (id === "switch") return { ...topic, ...settle([], state.quizzes.filter((q) => q.topic === id)), fails: [] }; // 対局の場面からは決めない
-    const fails = games.flatMap((game) => moments(game).fails.filter((f) => concepts.includes(f.id)).map((f) => ({ ...f, game })));
+    if (id === "switch") return { ...topic, ...settle(state.games.map(judged), state.quizzes.filter((q) => q.topic === id)), fails: [] }; // 対局中のヒントで見分けた結果も数える
+    const fails = games.flatMap((game) => moments(game).fails.filter((f) => concepts.includes(f.id)).map((f) => ({ game, ...f })));
     const quizzes = state.quizzes.filter((q) => q.topic === id);
-    if (id !== "king") return { ...topic, ...settle(games.map((g) => moments(g).scenes.filter((s) => s.id === id).map((s) => s.ok)), quizzes), fails, quizzed: quizzes.length > 0 && games.flatMap((g) => moments(g).scenes).filter((s) => s.id === id).length < SCENES_MIN };
+    if (id !== "king") return { ...topic, ...settle(games.map((g) => seen(g, id)), quizzes), fails, quizzed: quizzes.length > 0 && games.flatMap((g) => seen(g, id)).length < SCENES_MIN };
     // 玉の危険は、気づけた場面を盤から数えられない（docs の設計書）
     const known = settle([], quizzes), often = failedOften(games.map((g) => moments(g).fails.map((f) => f.id !== "king")));
     return { ...topic, ...known, status: often ? (known.status === "known" ? "back" : "yet") : known.status, often, fails };

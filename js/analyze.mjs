@@ -60,5 +60,5 @@ export async function reviewMove(moves, engine) {
   const search = async (at) => (await engine.search(at, { movetime: ANALYSIS_MS })).lines[0];
   const before = await search(moves.slice(0, ply)), after = await search(moves);
   const drop = judgeMove(moves, ply, before, after);
-  return withLines({ moves }, { ply, move: moves[ply], kind: null, ...drop, bad: drop !== null }, before.pv.slice(0, PV_KEEP), after.pv.slice(0, PV_KEEP));
+  return withLines({ moves }, { ply, move: moves[ply], kind: null, ...drop, bad: drop !== null, scores: [before.score, after.score] }, before.pv.slice(0, PV_KEEP), after.pv.slice(0, PV_KEEP));
 }

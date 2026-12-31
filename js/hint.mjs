@@ -1,9 +1,9 @@
-// 対局中のヒント。今の盤で何をするかを、見る所、動かす駒、指す手の順に、1段ずつくわしく言う
-import { FOLLOW_WINNING, MIDDLE_EDGE, OK_GAP } from "./config.mjs";
-import { guideFollow, reach, tellFollow } from "./follow.mjs";
+// 対局中のヒント。次の目標と、そのための一手を、1段ずつくわしく言う
+import { FOLLOW_WINNING, MIDDLE_EDGE } from "./config.mjs";
+import { reach } from "./follow.mjs";
 import { legalMoves, passed, positionFrom, takeable } from "./rules.mjs";
 import { toCp } from "./score.mjs";
-import { at, paint, tell } from "./tactic.mjs";
+import { at } from "./tactic.mjs";
 import { describe, NAMES } from "./teach.mjs";
 import { squareName } from "./board.mjs";
 
@@ -36,31 +36,12 @@ export function purpose(pos, usi) {
   return usi[3] < usi[1] ? `${name}を前に進めて、使いやすくします。` : `${name}を、別の場所から使います。`;
 }
 
-// 段は3つ。最後の段だけが指す手を言う。lines はこの盤の候補で良い順、aim は序盤の戦法の案内 { tactic, goal, move }
-export function makeHint(moves, lines, aim = null) {
-  const pos = positionFrom(moves), [best] = lines, side = sideText(best.score);
-  let { goal, move } = guideFollow(moves, lines);
-  // 攻める手は、いちばん良い手とほぼ同じか、はっきり勝っているときだけすすめる
-  const chosen = lines.find((l) => l.pv[0] === move);
-  if (["near", "promote"].includes(goal) && toCp(best.score) - toCp(chosen.score) > OK_GAP && toCp(chosen.score) < FOLLOW_WINNING) { goal = "other"; move = best.pv[0]; }
-  let look;
-  if (aim && !["mate", "guard"].includes(goal)) {
-    move = aim.move;
-    const { name, why, squares } = tell(aim.tactic, pos, aim.goal, move);
-    look = { text: `次の目標：${name}\n${why}`, marks: paint(squares, aim.goal === "defend" ? "missed" : "hit") };
-  } else if (goal === "other") look = { text: `急いで取る駒も、守る駒もありません。\nこういうときは、次のことをします。\n${purpose(pos, move)}`, marks: {} };
-  else {
-    const { ask, name, why, squares } = tellFollow(pos, goal, goal === "defend" ? move : undefined), take = name === "駒を取る";
-    look = { text: `${take ? "見る所4：得して取れる駒は？" : ask}\n${why}`, marks: paint(squares, !take && ["mate", "guard", "defend"].includes(goal) ? "missed" : "hit") };
-  }
-  const drop = move[1] === "*", piece = NAMES[pos.createMoveByUSI(move).pieceType];
-  const next = pos.clone();
-  next.doMove(next.createMoveByUSI(move));
-  const saved = !pos.checked && takeable(passed(pos)).length > 0 && takeable(next).length === 0; // 取られそうな駒が、なくなる
-  const aimText = saved ? "取られそうな駒を、助けます。" : purpose(pos, move);
-  const from = drop ? {} : { [move.slice(0, 2)]: "asked" };
-  return { goal, move, steps: [
-    { text: `${side}\n${look.text}`, marks: look.marks },
-    { text: `${drop ? `持ち駒の${piece}を使います。` : `青い${piece}を動かします。`}\n${aimText}\n${drop ? "どこに打つか" : "どこへ動かすか"}、考えてみましょう。`, marks: from },
-    { text: `${describe(pos, move, false)}\n${saved || !pos.createMoveByUSI(move).capturedPieceType ? `${aimText}\n` : ""}手まで見たので、この対局はレベルに数えません。`, marks: { ...from, [move.slice(2, 4)]: "hit" } }] };
+// 段は、目標、動かす駒、指す手。最後の段だけが指す手を言う。aim は nextAim の答え
+export function makeHint(moves, aim) {
+  const pos = positionFrom(moves), { move, name, why, how, look, marks } = aim;
+  const drop = move[1] === "*", piece = NAMES[pos.createMoveByUSI(move).pieceType], from = drop ? {} : { [move.slice(0, 2)]: "asked" };
+  return [
+    { text: `${look ? `${look}\n` : ""}目標：${name}\n${why}`, marks },
+    { text: `目標：${name}\nそのための一手：${drop ? `持ち駒の${piece}を使います。\nどこに打つと、` : `青い${piece}を動かします。\nどこへ動かすと、`}目標に近づくでしょう？`, marks: from },
+    { text: `目標：${name}\n${describe(pos, move, false)}${how || !pos.createMoveByUSI(move).capturedPieceType ? `\n${how || purpose(pos, move)}` : ""}`, marks: { ...from, [move.slice(2, 4)]: "hit" } }];
 }
