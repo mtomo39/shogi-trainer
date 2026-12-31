@@ -14,9 +14,23 @@ const puppeteer = require("puppeteer-core");
 const checks = [];
 const check = (name, run) => checks.push({ name, run });
 
+// 公開ページを短い間に何千回も読むと、GitHub Pages がしばらく返事を断る。間をあけ、断られている（429）あいだだけ待つ
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function breathe(url, gap = 4000, retry = 20000) {
+  if (/^http:\/\/localhost[:/]/.test(url)) return;
+  await wait(gap);
+  for (let i = 0; i < 20; i++) {
+    if ((await fetch(new URL("js/app.mjs", url))).status !== 429) return;
+    console.log("公開ページが、読みすぎを理由に断っている（429）。待つ");
+    await wait(retry);
+  }
+}
+
 async function open(context, url) {
   const page = await context.newPage();
   page.problems = [];
+  page.refused = new Set();
+  page.on("response", (r) => { if (r.status() >= 400) page.refused.add(`${r.status()} ${r.url()}`); });
   page.on("pageerror", (e) => page.problems.push(e.message));
   page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) page.problems.push(m.text()); });
   await page.setViewport({ width: 375, height: 553 });
@@ -33,7 +47,7 @@ async function ready(page) {
   }
   const state = await page.evaluate(() => ({ isolated: crossOriginIsolated, controlled: !!navigator.serviceWorker.controller,
     retry: sessionStorage.getItem("coi-retry"), screen: document.querySelector("#app")?.dataset.screen, load: document.readyState })).catch((e) => e.message);
-  throw new Error(`アプリが始まらない ${JSON.stringify(state)} ${page.problems}`);
+  throw new Error(`アプリが始まらない ${JSON.stringify(state)} ${page.problems} ${[...page.refused ?? []].slice(0, 3)}`);
 }
 const tap = async (page, selector) => { await page.waitForSelector(selector, { timeout: 5000 }); await page.$eval(selector, (e) => e.click()); };
 const sq = (s) => `[data-sq="${s}"]`;
@@ -204,35 +218,48 @@ check("速さ: 詰ます・受ける・攻めるを選び、盤で指す。間�
   await see(page, "先に詰まされると負けます");
   assert.deepEqual((await saved(page))?.quizzes ?? [], []);
 });
-check("5手詰: 1手ずつ指して詰ませる。だめな手には助かる受けを見せ、ヒントと答えも出る。記録は増えない", async ({ context, url }) => {
-  const page = await open(context, url), { TSUME } = await import("../js/tsume-boards.mjs");
+check("5手詰: 最後まで指してから、詰んだかと、まちがえた手がわかる。王手でない手は選び直す。記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url), { TSUME } = await import("../js/tsume-boards.mjs"), { legalMoves } = await import("../js/rules.mjs");
+  const { after, boardOf, canCheck, judge } = await import("../js/tsume.mjs");
   await first(page);
   await page.reload();
   await ready(page);
   const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tsume${n}.png` }); };
-  const solve = async (q) => { const m = q.line.split(" "); for (const i of [0, 2, 4]) { await see(page, `${i + 1}手目`); await playUsi(page, m[i]); } await see(page, "詰みました"); };
+  const silent = async () => assert.doesNotMatch(await page.evaluate(() => document.querySelector("#app").innerText), /合ってい|まちがえ|詰みません/, "途中で正解がわかる");
+  const solve = async (q) => { const m = q.line.split(" "); for (const i of [0, 2, 4]) { await see(page, `${i + 1}手目`); await silent(); await playUsi(page, m[i]); } await see(page, "詰みました"); };
   await button(page, "やさしい5手詰を解く");
   await shot(1);
   await button(page, "いちばんやさしい");
-  const list = TSUME.filter((q) => q.level === 1).slice(0, 5);
+  const list = TSUME.filter((q) => q.level === 1).slice(0, 5), q = list[0], line = q.line.split(" ");
+  await playUsi(page, legalMoves(boardOf(q)).find((m) => !after(boardOf(q), m).checked));
+  await see(page, "その手は、王手ではありません");
   await shot(2);
-  await playUsi(page, list[0].wrong.split(",")[0].split(" ")[0]);
-  await see(page, "その手では、詰みません");
-  await shot(3);
-  await button(page, "もう一度考える");
-  await button(page, "ヒント");
+  // 1手目をまちがえても、王手が続くかぎり指させる
+  const [bad, save] = q.wrong.split(",").map((w) => w.split(" ")).find(([m, s]) => canCheck(after(after(boardOf(q), m), s)));
+  await playUsi(page, bad);
+  let pos = after(after(boardOf(q), bad), save), ply = 2;
+  for (; ply <= 4 && canCheck(pos); ply += 2) {
+    await see(page, `${ply + 1}手目`);
+    await silent();
+    if (ply === 2) await shot(3);
+    const usi = legalMoves(pos).find((m) => ["saved", undefined].includes(judge(pos, m, { q, ply }).why)), next = after(pos, usi);
+    await playUsi(page, usi);
+    pos = after(next, judge(pos, usi, { q, ply }).save);
+  }
+  await see(page, "詰みませんでした");
   await shot(4);
-  await playUsi(page, list[0].line.split(" ")[0]);
-  await see(page, "残りは3手詰です");
+  await button(page, "まちがえた手を見る");
+  await see(page, "まちがえたのは1手目です");
   await shot(5);
+  await button(page, "もう一度解く");
   await button(page, "ヒント");
   await button(page, "答えを見る");
   await toEnd(page);
   await see(page, "詰みです");
   await shot(6);
   await button(page, "次の問題へ");
-  for (const [i, q] of list.slice(1).entries()) {
-    await solve(q);
+  for (const [i, p] of list.slice(1).entries()) {
+    await solve(p);
     if (i === 0) await shot(7);
     await button(page, i < 3 ? "次の問題へ" : "おわり");
   }
@@ -1010,6 +1037,7 @@ check("起動: 初めて開いても必ず始まる", async ({ browser, url }) =
       const context = await browser.createBrowserContext();
       await open(context, url);
       await context.close();
+      await breathe(url);
     }
   }));
 });
@@ -1041,6 +1069,7 @@ check("起動: 何度更新しても始まる", async ({ browser, url }) => {
       const page = await open(context, url);
       for (let k = 0; k < 5; k++) { await page.reload(); await ready(page); }
       await context.close();
+      await breathe(url);
     }
   }));
 });
@@ -2018,8 +2047,9 @@ const freePort = () => new Promise((resolve) => {
   // エンジンを使う確認が多いので、同時に走らせるのは3つまで
   // 何十回も開き直す確認は、エンジンの返事を待たせて別の確認を時間切れにするので、最後にまとめる
   const heavy = (c) => /^起動: (初めて開いても|何度更新しても)/.test(c.name);
-  for (const list of [todo.filter((c) => !heavy(c)), todo.filter(heavy)]) await Promise.all([0, 1, 2].map(async () => {
+  for (const list of [todo.filter((c) => !heavy(c)), todo.filter(heavy)]) await Promise.all((records || !list.some(heavy) ? [0, 1, 2] : [0]).map(async () => {
     for (let c; (c = list.shift());) {
+      await breathe(url, heavy(c) ? 30000 : 0);
       const context = await browser.createBrowserContext();
       const t = Date.now();
       try {
