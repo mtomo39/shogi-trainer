@@ -76,57 +76,150 @@ const DRILL = { id: "g-2", moves: ["7g7f", "3c3d"], key: "k", kind: "material", 
 // 21手目に、8八へ来た馬を7九の銀で取れる対局
 const MIDDLE = () => ({ ...GAME("m"), moves: [..."7g7f 3c3d".split(" "), ...Array(4).fill(["2h3h", "8b7b", "3h2h", "7b8b"]).flat(), "2g2f", "2b8h+", "7i8h"],
   evals: Array(22).fill({ score: { cp: -900 }, pv: [] }) });
-check("詰めろ: 気づいて受ける。間違えると詰みを見せて考え直せる。記録は増えない", async ({ context, url }) => {
-  const page = await open(context, url);
-  await page.evaluateOnNewDocument(() => { Math.random = () => 0; }); // 詰めろの盤3つ、大丈夫な盤2つの順になる
+// USI の手を盤で指す。持ち駒と成りにも使う
+const HANDS = { P: "pawn", L: "lance", N: "knight", S: "silver", G: "gold", B: "bishop", R: "rook" };
+async function playUsi(page, usi) {
+  await tap(page, usi[1] === "*" ? `[data-hand="black-${HANDS[usi[0]]}"]` : sq(usi.slice(0, 2)));
+  await tap(page, sq(usi.slice(2, 4)));
+  if (await page.$(".promote")) await button(page, usi.endsWith("+") ? "成る" : "成らない");
+  await button(page, "指す");
+}
+const boards = () => import("../js/king-boards.mjs");
+const first = (page) => page.evaluateOnNewDocument(() => { Math.random = () => 0; }); // いつも先頭の盤を出す
+check("詰めろ: 相手の最初の王手をさがし、3手の手順を見て、受ける。記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url), [{ save }] = (await boards()).DANGER;
+  await first(page);
   await page.reload();
   await ready(page);
   const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/threat${n}.png` }); };
   await button(page, "詰めろに気づく練習をする");
-  await see(page, "次に、玉は詰まされる？");
+  await see(page, "放っておくと、詰まされる？");
   await shot(1);
-  await button(page, "まだ大丈夫");
-  await see(page, "これが「詰めろ」です。");
+  await button(page, "詰まされる");
+  await see(page, "相手なら、どこへ指す？");
   await shot(2);
-  await button(page, "受ける手を考える");
+  await button(page, "わからない");
+  await see(page, "ここです");
   await shot(3);
-  await play(page, "9g", "9f");
-  await see(page, "まだ、詰まされます");
+  await button(page, "この先を見る");
+  await see(page, "1 / 3手目");
+  await button(page, "次へ");
+  await button(page, "次へ");
+  await see(page, "放っておけない形が「詰めろ」です。");
   await shot(4);
-  await button(page, "もう一度考える");
-  await button(page, "答えを見る");
-  await see(page, "相手の次の1手では、もう詰みません");
+  await button(page, "受ける手を考える");
   await shot(5);
-  for (let i = 0; i < 2; i++) {
-    await button(page, "次の盤へ");
-    await button(page, "詰まされる");
-    await button(page, "受ける手を考える");
-    assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /答えを見る/); // 間違える前は出さない
-    await button(page, "ホーム");
-    await screen(page, "home");
-    if (i === 0) { await button(page, "詰めろに気づく練習をする"); await button(page, "詰まされる"); await button(page, "受ける手を考える");
-      await play(page, "9g", "9f"); await button(page, "もう一度考える"); await button(page, "答えを見る"); }
-  }
+  await playUsi(page, save);
+  await see(page, "受けられました", 20000);
+  await shot(6);
+  await button(page, "次の盤へ");
+  await button(page, "まだ大丈夫");
+  await see(page, "いいえ、詰まされます。");
+  const next = (await boards()).DANGER[1].line.split(" ")[0].slice(2, 4);
+  await tap(page, sq(next));
+  await see(page, "見つけました");
+  await button(page, "この先を見る");
+  await button(page, "次へ");
+  await button(page, "次へ");
+  await button(page, "受ける手を考える");
+  await button(page, "答えを見る");
+  await see(page, "受けの1つです");
   assert.deepEqual((await saved(page))?.quizzes ?? [], []);
 });
-check("詰めろ: 1手では詰まない盤では、王手への逃げ方を見せ、5つで終わる", async ({ context, url }) => {
+check("詰めろ: 受けにならない手は、詰みまで見せて考え直せる。5つで終わる", async ({ context, url }) => {
   const page = await open(context, url);
   await button(page, "詰めろに気づく練習をする");
-  for (let i = 1, safe = 0; i <= 5; i++) {
+  for (let i = 1; i <= 5; i++) {
     await see(page, `${i} / 5`);
     await button(page, "まだ大丈夫");
-    if (await page.evaluate(() => document.body.innerText.includes("受ける手を考える"))) {
+    if (await page.evaluate(() => document.body.innerText.includes("いいえ、詰まされます。"))) {
+      await button(page, "わからない");
+      await button(page, "この先を見る");
+      await button(page, "次へ");
+      await button(page, "次へ");
       await button(page, "受ける手を考える");
       await button(page, "答えを見る");
+      await see(page, "受けの1つです");
     } else {
       await see(page, "詰みません。");
       await fits(page);
-      if (process.env.SHOT && safe++ === 0) await page.screenshot({ path: `${process.env.SHOT}/threat6.png` });
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/threat7.png` });
     }
     await button(page, i < 5 ? "次の盤へ" : "おわり");
   }
   await see(page, "5問のうち、2問を1回で正解");
 });
+check("受け方: だめな受けを選ぶと、相手の次の手をさがしてから理由を見る。最後に見立てを出し、記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url), { REPLIES } = await boards(), used = new Set();
+  await first(page);
+  await page.reload();
+  await ready(page);
+  const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/reply${n}.png` }); };
+  const take = (level) => { const q = REPLIES.find((x) => x.level === level && !used.has(x)); used.add(q); return q; };
+  await button(page, "王手の受けを選ぶ練習をする");
+  await see(page, "どれで受ける？");
+  await shot(1);
+  const one = take(2), [bad, text] = Object.entries(one.bad).find(([, t]) => t.startsWith("mated"));
+  await playUsi(page, bad);
+  await see(page, "相手なら、どこへ指す？");
+  await shot(2);
+  await tap(page, sq(text.split(" ")[1].slice(2, 4)));
+  await see(page, "見つけました");
+  await shot(3);
+  await button(page, "この先を見る");
+  await see(page, "この受けは、詰まされます");
+  await shot(4);
+  await toEnd(page);
+  await shot(5);
+  await button(page, "もう一度考える");
+  await playUsi(page, one.ok.split(" ")[0]);
+  await see(page, "受けられました");
+  await shot(6);
+  await button(page, "くらべる");
+  await see(page, "もし、こう受けていたら");
+  await toEnd(page);
+  for (const [i, level] of [1, 2, 3, 3].entries()) { // 1回でできるたびに、むずかしくなる
+    await button(page, "次の盤へ");
+    await see(page, `むずかしさ ${level} / 3`);
+    if (i === 2) await shot(7);
+    const q = take(level);
+    if (i === 3) {
+      const [m] = Object.keys(q.bad);
+      await playUsi(page, m);
+      await see(page, "この受けは、損です");
+      await shot(8);
+      await toEnd(page);
+      await shot(9);
+      await button(page, "答えを見る");
+    } else await playUsi(page, q.ok.split(" ")[0]);
+  }
+  await button(page, "おわり");
+  await see(page, "5問のうち、3問を1回で正解");
+  await see(page, "先生の見立て");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/reply10.png` });
+  assert.deepEqual((await saved(page))?.quizzes ?? [], []);
+});
+check("受け方: 最後の1問は、自分の対局で受けをまちがえた盤にする", async ({ context, url }) => {
+  const page = await open(context, url), { REPLIES } = await boards(), q = REPLIES[0], moves = q.moves.split(" "), [move] = Object.keys(q.bad);
+  await seed(page, { games: [{ ...GAME("r"), moves: [...moves, move], drops: [{ ply: moves.length, move, kind: "mated", drop: 900, best: [q.ok.split(" ")[0]], line: [] }], evals: Array(moves.length + 2).fill({ score: { cp: 0 }, pv: [] }) }] });
+  await button(page, "王手の受けを選ぶ練習をする");
+  for (let i = 1; i < 5; i++) {
+    await see(page, `${i} / 5`);
+    const pos = await page.evaluate(() => [...document.querySelectorAll("[data-sq] .black, [data-sq] .white")].map((e) => e.parentElement.dataset.sq + e.className + ";").join(""));
+    const board = await onBoard(pos, REPLIES);
+    await playUsi(page, board.ok.split(" ")[0]);
+    await button(page, "次の盤へ");
+  }
+  await see(page, "あなたの対局の盤です", 30000);
+  await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/reply11.png` });
+});
+// 画面の駒の並びから、どの盤が出ているかをさがす
+async function onBoard(seen, list) {
+  const { positionFrom } = await import("../js/rules.mjs");
+  return list.find((q) => { const pos = positionFrom(q.moves.split(" "));
+    return pos.board.listNonEmptySquares().every((s) => { const p = pos.board.at(s); return seen.includes(s.usi + p.color + (p.type !== p.unpromoted().type ? " promoted" : "") + ";"); }); });
+}
 check("中盤: 有利不利、すること、手の順に答え、間違えると理由を見て考え直せる。記録は増えない", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { games: [MIDDLE()] });
@@ -172,10 +265,11 @@ check("中盤: 解析の終わった長い対局がなければ、ホームに�
   await seed(page, { games: [GAME("1")] });
   assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /中盤の練習/);
 });
-check("受け方: 王手を、取る・間に置く・逃げるで受ける", async ({ context, url }) => {
+check("受け方: 3つのおさらいで、王手を、取る・間に置く・逃げるで受ける", async ({ context, url }) => {
   const page = await open(context, url);
   const shot = (n) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/escape${n}.png` });
-  await button(page, "王手の受け方を練習する");
+  await button(page, "王手の受けを選ぶ練習をする");
+  await button(page, "受け方は3つ");
   await see(page, "角を取ってください。");
   await shot(1);
   await fits(page);
@@ -209,8 +303,8 @@ check("受け方: 王手を、取る・間に置く・逃げるで受ける", as
   await see(page, "3つ指せました");
   await shot(6);
   await fits(page);
-  await button(page, "おわり");
-  await screen(page, "home");
+  await button(page, "選ぶ練習へ");
+  await see(page, "どれで受ける？");
 });
 
 check("盤: 駒を選ぶと行き先が出る", async ({ context, url }) => {
@@ -1738,8 +1832,10 @@ const freePort = () => new Promise((resolve) => {
   const todo = checks.filter((c) => new RegExp(process.env.ONLY || "").test(c.name) && (records || !c.name.startsWith("共有")));
   if (!records) console.log("「共有」の確認は、本物の記録に触らないように飛ばす");
   // エンジンを使う確認が多いので、同時に走らせるのは3つまで
-  await Promise.all([0, 1, 2].map(async () => {
-    for (let c; (c = todo.shift());) {
+  // 何十回も開き直す確認は、エンジンの返事を待たせて別の確認を時間切れにするので、最後にまとめる
+  const heavy = (c) => /^起動: (初めて開いても|何度更新しても)/.test(c.name);
+  for (const list of [todo.filter((c) => !heavy(c)), todo.filter(heavy)]) await Promise.all([0, 1, 2].map(async () => {
+    for (let c; (c = list.shift());) {
       const context = await browser.createBrowserContext();
       const t = Date.now();
       try {

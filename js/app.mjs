@@ -10,6 +10,7 @@ import { browserFactory, Engine } from "./engine.mjs";
 import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
 import { createMiddle } from "./middle-view.mjs";
+import { createReply } from "./reply-view.mjs";
 import { createThreat } from "./threat-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
@@ -205,14 +206,14 @@ function tryCastle(back) {
   turn(0);
 }
 
-// 王手の受け方を1つずつ指す。違う受け方でも王手は消えるので、どれを指したかを言う。2回目からは答えに色を付ける。記録には残さない
+// 王手の受け方3つのおさらい。1つずつ指す。違う受け方でも王手は消えるので、どれを指したかを言う。2回目からは答えに色を付ける。記録には残さない
 function tryEscape(i = 0, missed = 0) {
   const t = table("teach", home), title = "王手の受け方";
   if (i >= ESCAPES.length) {
     t.say(title, "3つ指せました");
     t.show({ pos: new Position(), canMove: false, assist: NO_ASSIST });
     t.talk("王手されたら、取る・間に置く・逃げるの3つを全部さがします。\nそれから、駒の損がいちばん小さい手を選びます。");
-    return t.buttons(btn("もう一度", () => tryEscape()), btn("おわり", home, "main"));
+    return t.buttons(btn("もう一度", () => tryEscape()), btn("選ぶ練習へ", reply.begin, "main"));
   }
   const q = ESCAPES[i], { way, sfen, title: sub, answer, ask, done, bad } = q, pos = Position.newBySFEN(sfen);
   const marks = { [kingUsi(pos)]: "missed", [checkers(pos)[0]]: "asked" };
@@ -426,7 +427,7 @@ function drawHome() {
     levelCard(),
     playButton(),
     h("h2", {}, "受け方の練習"),
-    btn("王手の受け方を練習する", () => tryEscape()),
+    btn("王手の受けを選ぶ練習をする", reply.begin),
     btn("詰めろに気づく練習をする", threat.begin),
     ...(middle.any() ? [h("h2", {}, "中盤の練習"), btn("次に何をするかを考える", middle.begin)] : []),
     ...cards(true),
@@ -921,6 +922,7 @@ const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
 const middle = createMiddle(practiceUi);
 const threat = createThreat(practiceUi);
+const reply = createReply(practiceUi, () => tryEscape());
 
 // 棒銀を覚えたあとの2つ。合格の前でも、自分で選んで練習できる
 const beyond = {
