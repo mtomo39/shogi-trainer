@@ -1,11 +1,11 @@
-import { BACK_FAILS, CANDIDATES, CAUSES_MAX, FAILS_SHOWN, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, MATE_MAX, OPPONENT_NODES, QUIZ_COUNT, YET_MAX } from "./config.mjs";
+import { BACK_FAILS, CANDIDATES, CAUSES_MAX, FAILS_SHOWN, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, OPPONENT_NODES, QUIZ_COUNT, YET_MAX } from "./config.mjs";
 import { analyzeGame, fillLines, reviewMove, spotSlip } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
 import { BOGIN } from "./bogin.mjs";
 import { Position } from "../vendor/tsshogi/position.mjs";
 import { COURSES, FOLLOW, FOLLOW_LAST } from "./course.mjs";
-import { assistFor, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills } from "./drill.mjs";
+import { assistFor, clue, gradeMove, localDate, makeDrills, recordAnswer, studyDrill, todaysDrills, wrongKind } from "./drill.mjs";
 import { browserFactory, Engine } from "./engine.mjs";
 import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
@@ -24,7 +24,6 @@ import { judgeLevel, LEVEL_MAX } from "./level.mjs";
 import { MIGI } from "./migi.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, passed, playable, positionFrom, takeable } from "./rules.mjs";
-import { matesWithin } from "./score.mjs";
 import { createShare } from "./share.mjs";
 import { explainStuck, noteSlip } from "./stuck.mjs";
 import { createSwitch, SWITCH } from "./switch-view.mjs";
@@ -842,6 +841,7 @@ function problem(queue, index) {
   const legend = [assist.threatened && "赤: 取られる駒", assist.attacks && "薄い赤: 相手の利き"].filter(Boolean).join("　");
   let missed = false;
   let studied = null; // 問題の局面を調べ直した結果。判定と答えで同じものを使う
+  let look = null; // 間違えたあとに見る所
   t.side.textContent = `${index + 1} / ${queue.length}`;
 
   const last = index === queue.length - 1;
@@ -851,8 +851,8 @@ function problem(queue, index) {
   const talkMove = (moves) => describe(positionFrom(moves.slice(0, -1)), moves.at(-1));
 
   function ask() {
-    t.talk(missed ? "" : hint(level().level, drill, drop)); // 読みながら、すぐ指せる
-    t.show({ pos: positionFrom(drill.moves), canMove: true, assist, lastMove: drill.moves.at(-1) });
+    t.talk(look?.text ?? hint(level().level, drill, drop)); // 読みながら、すぐ指せる
+    t.show({ pos: positionFrom(drill.moves), canMove: true, assist, lastMove: drill.moves.at(-1), ...(look && { marks: look.marks }) });
     t.say("ここで指す手は？", legend);
     t.ask(judge, missed ? btn("答えを見る", answer) : null);
   }
@@ -898,8 +898,10 @@ function problem(queue, index) {
 
   // なぜだめかを、振り返りと同じ形で説明する。答えは言わない
   function showWhy(usi, after) {
-    const kind = matesWithin(after.score, MATE_MAX) ? "mated" : drill.kind === "mated" ? null : drill.kind;
-    const why = explain(drill.moves, { ply: drill.moves.length, move: usi, kind, best: [], line: playable([...drill.moves, usi], after.pv) });
+    const line = playable([...drill.moves, usi], after.pv);
+    const why = explain(drill.moves, { ply: drill.moves.length, move: usi, kind: wrongKind(drill, [usi, ...line], after), best: [], line });
+    look = clue(drill.moves, studied.top, drill.kind);
+    why.steps.push({ moves: drill.moves, ...look });
     playSteps(t, drill.moves, { ...why, title: `不正解：${why.title}` }, ask, [btn("もう一度指す", ask, "main")]);
   }
 

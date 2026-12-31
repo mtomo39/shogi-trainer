@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, assistFor, gradeMove, isCorrect, localDate, makeDrills, recordAnswer, todaysDrills } from "../js/drill.mjs";
+import { addDays, assistFor, clue, gradeMove, isCorrect, localDate, makeDrills, recordAnswer, todaysDrills, wrongKind } from "../js/drill.mjs";
 
 const d = (o) => ({ id: "a", moves: [], key: "k", kind: "material", bestScore: { cp: 0 }, stage: 0, due: "2026-01-31", graduated: false, history: [], ...o });
 const ev = (score) => ({ score, pv: [] });
@@ -115,4 +115,30 @@ test("2つの探索のどちらかと比べて差が小さければ正解", asyn
   const s = study([["2g2f", { cp: 500 }]], ["P*3b", { cp: 300 }]);
   assert.equal((await gradeMove(engineSaying({ cp: -210 }), d(), s, "1g1f")).correct, true);
   assert.equal((await gradeMove(engineSaying({ cp: -190 }), d(), s, "1g1f")).correct, false);
+});
+
+test("間違えた後の手がかりは、見る順番のどれかを言い、答えの手は言わない", () => {
+  const at = (moves, usi, score = { cp: 0 }) => clue(moves.split(" ").filter(Boolean), { score, pv: [usi] });
+  const horse = "7g7f 3c3d 8h2b+ 5a6b"; // 2二の馬が、3一の銀にねらわれている
+  const free = "7g7f 3c3d" + " 2h3h 8b7b 3h2h 7b8b".repeat(4) + " 2g2f 2b8h+"; // 8八の馬を7九の銀で取れる
+  assert.match(at(free, "7i8h").text, /見る所4：得して取れる駒は？/);
+  const save = at(horse, "2b3c");
+  assert.match(save.text, /見る所3：取られそうな駒は？/);
+  assert.equal(save.marks["2b"], "pick");
+  // 駒を打って守る手も「取られそうな駒」
+  assert.match(at("4i3h 3c3d 6i7h 2b7g 5i6i 3a2b 8h7g 4a3b 7g2b 3b3c", "S*3a").text, /見る所3/);
+  // 王手ではない手から詰むときは「王手」と言わない
+  assert.doesNotMatch(at("7g7f 3c3d", "1g1f", { mate: 7, win: true }).text, /王手/);
+  assert.match(at("7g7f 3c3d", "8h2b+").text, /見る所5/); // 同じ点の交換は「得して取る」にしない
+  assert.match(at("7g7f 3c3d", "1g1f").text, /当てはまらない.*歩/s);
+  assert.match(at("7g7f 3c3d", "1g1f", { mate: 7, win: true }).text, /見る所1/);
+  assert.match(at("5g5f 4a3b 7i7h 3c3d 6i5h 2b7g 5h6h 1a1b 5i5h 8b9b 4g4f 7g8h+ 6h5g 8h7h 2h4h B*2e", "5h6i").text, /見る所2：自分の玉は、危ない？/);
+  assert.doesNotMatch(save.text, /3三/);
+});
+test("駒を取られない手順は、駒を損する手として説明しない", () => {
+  const x = d({ moves: ["7g7f", "3c3d"] }), after = ev({ cp: 500 });
+  assert.equal(wrongKind(x, ["1g1f", "8c8d"], after), null);
+  assert.equal(wrongKind(x, ["8h4d", "2b4d"], after), "material");
+  assert.equal(wrongKind(x, ["1g1f"], ev({ mate: 3, win: true })), "mated");
+  assert.equal(wrongKind(d({ ...x, kind: "mated" }), ["1g1f"], after), null);
 });

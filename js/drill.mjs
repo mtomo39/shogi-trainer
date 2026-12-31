@@ -1,7 +1,9 @@
-import { ANALYSIS_MS, CANDIDATES, DAILY_MAX, INTERVALS, MATE_MAX, OK_GAP } from "./config.mjs";
+import { ANALYSIS_MS, CANDIDATES, DAILY_MAX, INTERVALS, LOSS_MIN, LOSS_PLIES, MATE_MAX, OK_GAP } from "./config.mjs";
 import { pickForDrill } from "./blunder.mjs";
-import { positionFrom, positionKey } from "./rules.mjs";
+import { fits, reach } from "./follow.mjs";
+import { mateNext, materialLoss, passed, positionFrom, positionKey, takeable } from "./rules.mjs";
 import { flip, matesWithin, toCp } from "./score.mjs";
+import { NAMES } from "./teach.mjs";
 
 const pad = (n) => String(n).padStart(2, "0");
 export const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -69,6 +71,30 @@ export async function gradeMove(engine, drill, { top, lines }, usi) {
   if (usi === top.pv[0] || line === lines[0] || (line && near(lines[0], afterMove(line)))) return { correct: true, after: null };
   const [after] = (await engine.search([...drill.moves, usi], { movetime: ANALYSIS_MS })).lines;
   return { correct: near(top, after) || near(lines[0], after), after };
+}
+
+// 間違えた手を、どの種類として説明するか。駒を取られない手順を「駒を損する手」と言わない
+export function wrongKind(drill, line, after) {
+  if (matesWithin(after.score, MATE_MAX)) return "mated";
+  if (drill.kind === "mated") return null;
+  const loses = () => Array.from({ length: 1 + LOSS_PLIES }, (_, n) => materialLoss(drill.moves, line, n + 1)).some((l) => l >= LOSS_MIN);
+  return drill.kind === "material" && !loses() ? null : drill.kind;
+}
+
+// 間違えたあとの手がかり。いちばん良い手が「見る順番」のどこに当たるかだけを言い、手は言わない
+export function clue(moves, { score, pv: [usi] }, kind = null) {
+  const pos = positionFrom(moves), next = pos.clone();
+  next.doMove(next.createMoveByUSI(usi));
+  const say = (ask, marks = {}) => ({ text: `次は、ここを見ましょう。\n${ask}`, marks });
+  const king = (color) => pos.board.listSquaresByColor(color).find((s) => pos.board.at(s).type === "king").usi;
+  if (kind === "missedMate" || ("mate" in score && score.win)) return say(`見る所1：詰ませられる？${next.checked ? "\n王手できる手を、さがしましょう。" : ""}`, { [king("white")]: "pick" });
+  if (pos.checked || (mateNext(pos) && fits(pos, "guard", usi))) return say("見る所2：自分の玉は、危ない？", { [king("black")]: "pick" });
+  if (fits(pos, "take", usi)) return say("見る所4：得して取れる駒は？");
+  const threatened = takeable(passed(pos));
+  if (threatened.includes(usi.slice(0, 2)) || takeable(next).length < threatened.length) return say("見る所3：取られそうな駒は？", Object.fromEntries(threatened.map((s) => [s, "pick"])));
+  if (usi.endsWith("+")) return say("見る所5：裏返せる駒は？");
+  if (reach(next).length > reach(pos).length) return say("見る所6：玉へ向かう駒を、増やせる？", { [king("white")]: "pick" });
+  return say(`見る順番の1〜6に当てはまらない手です。\n使うのは、${NAMES[pos.createMoveByUSI(usi).pieceType]}です。`);
 }
 
 export const assistFor = (stage) => ({ attacks: stage <= 1, threatened: stage <= 2 });
