@@ -27,8 +27,50 @@ export function askNext(t, btn, { pos, lastMove, line, text }, done) {
   }
 }
 
+// 詰めろを受ける手を1手指させ、エンジンで確かめる。clean は、ここまで間違えていないか。
+// done には1回でできたかを渡し、最後に出すボタンを受け取る。save がなければ、答えもエンジンで調べる
+export function askDefence(ui, t, { moves, save }, clean, done) {
+  const { btn, engine, playSteps } = ui, pos = positionFrom(moves);
+  const view = (at, more = {}) => t.show({ pos: at, canMove: false, assist: NO_ASSIST, ...more });
+  const search = async (at) => (await engine.search(at, { nodes: REPLY_NODES })).lines[0];
+  const wait = () => { t.say("調べています", "少し待ってください"); t.buttons(); };
+
+  function defend() {
+    t.say("詰まされないように、受けてください", "1手だけ指します");
+    t.talk("玉を逃げ道のあるほうへ動かす。ねらっている駒を取る。\n来られるマスを、自分の駒で守る。\nこの3つを、順にさがします。");
+    view(pos, { canMove: true, marks: { [kingUsi(pos)]: "missed" } });
+    t.ask(answer, !clean && btn("答えを見る", reveal));
+  }
+  async function answer(usi) {
+    wait();
+    view(positionFrom([...moves, usi]), { lastMove: usi });
+    let found;
+    try { found = await search([...moves, usi]); } catch { if (ui.isCurrent(t.id)) t.engineFailed(() => answer(usi)); return; }
+    if (!ui.isCurrent(t.id)) return;
+    const { score, pv } = found;
+    if (!("mate" in score && score.win)) return end(usi, "受けられました");
+    clean = false;
+    playSteps(t, moves, { title: `まだ、${score.mate}手で詰まされます`, steps: [{ moves: [...moves, usi], text: `${describe(pos, usi)}\nでも、相手の攻めは止まっていません。` }, ...whyBad(moves, usi, { kind: "mated", line: pv.slice(0, score.mate) })] }, null,
+      [btn("もう一度考える", defend, "main")]);
+  }
+  async function reveal() {
+    if (save) return end(save, "受けの1つです");
+    wait();
+    let found;
+    try { found = await search(moves); } catch { if (ui.isCurrent(t.id)) t.engineFailed(reveal); return; }
+    if (ui.isCurrent(t.id)) end(found.pv[0], "受けの1つです");
+  }
+  function end(usi, title) {
+    t.say(title, "すぐの詰みは、見つかりません");
+    t.talk(`${describe(pos, usi)}\nエンジンで調べて、この手のあとに詰みは見つかりませんでした。\n駒の損までは調べていません。`);
+    view(positionFrom([...moves, usi]), { lastMove: usi });
+    t.buttons(...done(clean));
+  }
+  defend();
+}
+
 export function createThreat(ui) {
-  const { btn, engine, home, table, playSteps } = ui;
+  const { btn, home, table } = ui;
 
   function begin() {
     const list = makeThreats(ui.state().games), startedAt = new Date().toISOString();
@@ -64,40 +106,7 @@ export function createThreat(ui) {
         t.say("相手が続けて指すと", `${i + 1} / ${steps.length}手目`);
         t.talk(text);
         view(at, { lastMove: usi, arrow: true });
-        t.buttons(i < steps.length - 1 ? btn("次へ", () => look(i + 1), "main") : btn("受ける手を考える", defend, "main"));
-      }
-      function defend() {
-        t.say("詰まされないように、受けてください", "1手だけ指します");
-        t.talk("玉を逃げ道のあるほうへ動かす。ねらっている駒を取る。\n来られるマスを、自分の駒で守る。\nこの3つを、順にさがします。");
-        view(pos, { canMove: true, marks: king });
-        t.ask(answer, missed > 0 && btn("答えを見る", reveal));
-      }
-      const search = async (at) => (await engine.search(at, { nodes: REPLY_NODES })).lines[0];
-      const wait = () => { t.say("調べています", "少し待ってください"); t.buttons(); };
-      async function answer(usi) {
-        wait();
-        view(positionFrom([...moves, usi]), { lastMove: usi });
-        let found;
-        try { found = await search([...moves, usi]); } catch { if (ui.isCurrent(t.id)) t.engineFailed(() => answer(usi)); return; }
-        if (!ui.isCurrent(t.id)) return;
-        const { score, pv } = found;
-        if (!("mate" in score && score.win)) { if (missed === 0) right++; return done(usi, "受けられました"); }
-        missed++;
-        playSteps(t, moves, { title: `まだ、${score.mate}手で詰まされます`, steps: [{ moves: [...moves, usi], text: `${describe(pos, usi)}\nでも、相手の攻めは止まっていません。` }, ...whyBad(moves, usi, { kind: "mated", line: pv.slice(0, score.mate) })] }, null,
-          [btn("もう一度考える", defend, "main")]);
-      }
-      async function reveal() {
-        if (save) return done(save, "受けの1つです");
-        wait();
-        let found;
-        try { found = await search(moves); } catch { if (ui.isCurrent(t.id)) t.engineFailed(reveal); return; }
-        if (ui.isCurrent(t.id)) done(found.pv[0], "受けの1つです");
-      }
-      function done(usi, title) {
-        t.say(title, "すぐの詰みは、見つかりません");
-        t.talk(`${describe(pos, usi)}\nエンジンで調べて、この手のあとに詰みは見つかりませんでした。\n駒の損までは調べていません。`);
-        view(positionFrom([...moves, usi]), { lastMove: usi });
-        t.buttons(next);
+        t.buttons(i < steps.length - 1 ? btn("次へ", () => look(i + 1), "main") : btn("受ける手を考える", () => askDefence(ui, t, { moves, save }, missed === 0, (clean) => { if (clean) right++; return [next]; }), "main"));
       }
       ask();
     }

@@ -62,3 +62,4 @@ export const REPLY_MIN = 3; // 受け方がこれより少ない盤は、選ぶ�
 export const REPLY_GAMES = 5; // 自分の盤をさがす、新しいほうからの対局数
 export const REPLY_NODES = 300000; // 自分の盤の受けと、詰めろを受けた手を調べる探索の広さ
 export const REPLY_COUNT = 5; // 1回の問題数
+export const RACE_GAMES = 5; // 速さくらべの練習で、自分の盤をさがす、新しいほうからの対局数
