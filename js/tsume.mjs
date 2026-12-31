@@ -22,9 +22,6 @@ export function judge(pos, usi, { q, ply }) {
   return save ? { ok: false, why: "saved", save } : { ok: true };
 }
 
-// まだ王手できる手があるか
-export const canCheck = (pos) => legalMoves(pos).some((usi) => { const next = after(pos, usi); return next.checked && (!usi.startsWith("P*") || legalMoves(next).length > 0); });
-
 // 段階ごとに山札を作り、5問ずつ引く。足りなくなったら作り直す
 export function createDeck(random = Math.random) {
   const decks = {};
@@ -41,6 +38,6 @@ export function tsumeVerdict(missed, helped = false) {
   if (missed.length === 0) return ["全部、まちがえずに詰ませました。何度か続けてできたら、むずかしさを1つ上げましょう。"];
   return [
     n(0) > 0 && `1手目で、${n(0)}回まちがえました。最初の王手だけで決めず、王手できる手を全部さがしてから、1つずつ相手の受けを考えます。`,
-    n(2) > 0 && `3手目で、${n(2)}回まちがえました。1手目を指す前に、相手が受けたあとの盤を思いうかべます。その盤で、玉の逃げられるマスを数え直します。`,
+    n(2) > 0 && `3手目で、${n(2)}回まちがえました。ここからは3手詰と同じです。相手が受けたあとの盤で、玉の逃げられるマスを数え直します。`,
     n(4) > 0 && `最後の手で、${n(4)}回まちがえました。王手した駒を玉が取れないか、逃げるマスが残っていないかを見ます。`].filter(Boolean);
 }

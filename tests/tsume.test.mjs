@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { legalMoves, mateIn1, mateIn3 } from "../js/rules.mjs";
 import { TSUME } from "../js/tsume-boards.mjs";
-import { after, boardOf, canCheck, createDeck, judge, tsumeVerdict } from "../js/tsume.mjs";
+import { after, boardOf, createDeck, judge, tsumeVerdict } from "../js/tsume.mjs";
 
 const mated = (pos) => pos.checked && legalMoves(pos).length === 0;
 
@@ -52,10 +52,6 @@ test("手の判定は、王手でない手、助かる受けがある王手、�
   assert.deepEqual(judge(pos, usi, { q, ply: 0 }), { ok: false, why: "saved", save });
   const third = after(after(pos, line[0]), line[1]), bad = legalMoves(third).find((m) => { const n = after(third, m); return n.checked && legalMoves(n).some((r) => !mateIn1(after(n, r))); });
   if (bad) assert.equal(judge(third, bad, { q, ply: 2 }).why, "saved");
-});
-test("王手できる手があるかを調べる", () => {
-  assert.equal(canCheck(boardOf(TSUME[0])), true);
-  assert.equal(canCheck(boardOf({ sfen: "8k/9/9/9/9/9/9/9/4P4 b 2r2b4g4s4n4l17p 1" })), false);
 });
 test("問題は、同じ段階を一巡するまで、くり返さない", () => {
   const draw = createDeck(), all = TSUME.filter((q) => q.level === 1), seen = new Set();
