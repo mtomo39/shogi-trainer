@@ -1,13 +1,15 @@
 // 受け方の練習の盤をさがす。エンジン同士に、ときどきでたらめに指させ、先手（あなた）の番の盤を集める。
 //   node tools/find-king-boards.mjs [秒]
-// 1行に、種類と、js/king-boards.mjs に入れる形の盤を出す。
+// 1行に、種類と、js/king-boards.mjs と js/race-boards.mjs に入れる形の盤を出す。
 //   reply: 王手されていて、受けの選び方で助かるかが変わる盤。むずかしさ、助かる手の数、だめな手の数
+//   mate: 自分が3手で詰ませる盤（race-boards.mjs の MATE）。attack: どちらも3手では詰まず、最善手が詰めろをかける手の盤（同じく ATTACK）
 //   danger: 1回休むと、相手がちょうど3手で詰ませる盤。safe: 玉のそばに相手の駒がいるが、休んでも3手では詰まない盤
 import { createRequire } from "node:module";
 import { REPLY_MIN } from "../js/config.mjs";
 import { Engine } from "../js/engine.mjs";
 import { reach } from "../js/follow.mjs";
 import { chooseMove } from "../js/opponent.mjs";
+import { threatens } from "../js/race.mjs";
 import { gradeReplies, levelOf } from "../js/reply.mjs";
 import { gameEnd, legalMoves, mateIn3, passed, positionFrom } from "../js/rules.mjs";
 
@@ -36,6 +38,19 @@ async function threat(moves, pos) {
   return true;
 }
 
+// 自分が攻めている盤
+async function race(moves, pos) {
+  const win = mateIn3(pos);
+  if (win?.length === 1) return false;
+  const danger = mateIn3(passed(pos));
+  if (win) { out("mate", danger ? "先に詰まされそう" : "余裕あり", JSON.stringify({ moves: moves.join(" ") })); return true; }
+  if (danger) return false;
+  const [top] = (await engine.search(moves, { nodes: 400000 })).lines, [move] = top.pv;
+  if ("mate" in top.score || top.score.cp < -300 || !threatens(pos, move)) return false;
+  out("attack", top.score.cp, JSON.stringify({ moves: moves.join(" "), move }));
+  return true;
+}
+
 while (Date.now() < until) {
   const moves = [];
   let kept = -20;
@@ -44,7 +59,7 @@ while (Date.now() < until) {
     if (black && moves.length > 30 && moves.length - kept >= 4) {
       const legal = legalMoves(pos);
       if (pos.checked ? legal.length >= REPLY_MIN && legal.length <= 12 && await reply(moves, legal)
-        : reach(pos, "white").length >= 2 && await threat(moves, pos)) kept = moves.length;
+        : (reach(pos, "black").length >= 2 && await race(moves, pos)) || (reach(pos, "white").length >= 2 && await threat(moves, pos))) kept = moves.length;
     }
     const { lines } = await engine.search(moves, { nodes: 8000, multipv: 6 });
     // 相手は、悪くなければ王手を選ぶ
