@@ -22,12 +22,14 @@ export function explainStuck(moves, found, lines, plies) {
     { moves: [...moves, usi], text: `${plies.map((p) => `${p + 1}手目`).join("と")}は、どちらも、もっと良い手がありました。\n次に何をするか、わからなくなっていませんか？` },
     { moves, marks: {}, text: `1手もどしました。迷ったら、上から順に見ます。\n${ORDER}` }];
   // 見る所に当てはまらないときは、今の手がよくない理由を、振り返りと同じ形で話す
+  const reason = goal === "other" ? explain(moves, found) : {};
   if (goal === "other") steps.push({ moves, marks: {}, text: `${ask}\n今すぐできる攻めは、ありません。\nこういうときは、損をしない手を選びます。今の手は、どうだったでしょう。` },
-    ...explain(moves, found).steps.slice(1), { moves, marks: {}, text: `ここから、もう一度考えてみましょう。\n${REDO}` });
+    ...reason.steps.slice(1).filter((s) => !s.answer), { moves, marks: {}, text: `ここから、もう一度考えてみましょう。\n${REDO}` });
   else {
     const met = goal === "defend" ? takeable(positionFrom([...moves, usi])).length === 0 : fits(pos, goal, usi); // 見る所は合っていた
     steps.push({ moves, marks: paint(squares, ["guard", "defend", "mate"].includes(goal) ? "missed" : "hit"), text: `最初に当てはまるのは、これです。\n${ask}\n${why}` },
-      { moves: [...moves, move], text: `${met ? "あなたの手も、これに合っています。\nでも、もっと良い手がありました。" : "かわりに、こう指せました。"}\n${describe(pos, move, false)}\n${REDO}` });
+      // かわりの手は言わない。指し直すときに、自分でさがす
+      { moves, marks: {}, text: `${met ? "あなたの手も、これに合っています。\nでも、もっと良い手がありました。" : "これに合う手を、さがしてみましょう。\nわからなければ、「ヒント」を押せます。"}\n${REDO}` });
   }
-  return { goal, title: "考える順番にもどろう", steps };
+  return { goal, vague: Boolean(reason.vague), title: "考える順番にもどろう", steps };
 }
