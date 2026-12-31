@@ -14,9 +14,23 @@ const puppeteer = require("puppeteer-core");
 const checks = [];
 const check = (name, run) => checks.push({ name, run });
 
+// 公開ページを短い間に何千回も読むと、GitHub Pages がしばらく返事を断る。間をあけ、断られている（429）あいだだけ待つ
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function breathe(url, gap = 4000, retry = 20000) {
+  if (/^http:\/\/localhost[:/]/.test(url)) return;
+  await wait(gap);
+  for (let i = 0; i < 20; i++) {
+    if ((await fetch(new URL("js/app.mjs", url))).status !== 429) return;
+    console.log("公開ページが、読みすぎを理由に断っている（429）。待つ");
+    await wait(retry);
+  }
+}
+
 async function open(context, url) {
   const page = await context.newPage();
   page.problems = [];
+  page.refused = new Set();
+  page.on("response", (r) => { if (r.status() >= 400) page.refused.add(`${r.status()} ${r.url()}`); });
   page.on("pageerror", (e) => page.problems.push(e.message));
   page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) page.problems.push(m.text()); });
   await page.setViewport({ width: 375, height: 553 });
@@ -33,7 +47,7 @@ async function ready(page) {
   }
   const state = await page.evaluate(() => ({ isolated: crossOriginIsolated, controlled: !!navigator.serviceWorker.controller,
     retry: sessionStorage.getItem("coi-retry"), screen: document.querySelector("#app")?.dataset.screen, load: document.readyState })).catch((e) => e.message);
-  throw new Error(`アプリが始まらない ${JSON.stringify(state)} ${page.problems}`);
+  throw new Error(`アプリが始まらない ${JSON.stringify(state)} ${page.problems} ${[...page.refused ?? []].slice(0, 3)}`);
 }
 const tap = async (page, selector) => { await page.waitForSelector(selector, { timeout: 5000 }); await page.$eval(selector, (e) => e.click()); };
 const sq = (s) => `[data-sq="${s}"]`;
@@ -1023,6 +1037,7 @@ check("起動: 初めて開いても必ず始まる", async ({ browser, url }) =
       const context = await browser.createBrowserContext();
       await open(context, url);
       await context.close();
+      await breathe(url);
     }
   }));
 });
@@ -1054,6 +1069,7 @@ check("起動: 何度更新しても始まる", async ({ browser, url }) => {
       const page = await open(context, url);
       for (let k = 0; k < 5; k++) { await page.reload(); await ready(page); }
       await context.close();
+      await breathe(url);
     }
   }));
 });
@@ -2031,8 +2047,9 @@ const freePort = () => new Promise((resolve) => {
   // エンジンを使う確認が多いので、同時に走らせるのは3つまで
   // 何十回も開き直す確認は、エンジンの返事を待たせて別の確認を時間切れにするので、最後にまとめる
   const heavy = (c) => /^起動: (初めて開いても|何度更新しても)/.test(c.name);
-  for (const list of [todo.filter((c) => !heavy(c)), todo.filter(heavy)]) await Promise.all([0, 1, 2].map(async () => {
+  for (const list of [todo.filter((c) => !heavy(c)), todo.filter(heavy)]) await Promise.all((records || !list.some(heavy) ? [0, 1, 2] : [0]).map(async () => {
     for (let c; (c = list.shift());) {
+      await breathe(url, heavy(c) ? 30000 : 0);
       const context = await browser.createBrowserContext();
       const t = Date.now();
       try {
