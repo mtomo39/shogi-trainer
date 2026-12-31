@@ -13,6 +13,7 @@ import { createMiddle } from "./middle-view.mjs";
 import { createRace } from "./race-view.mjs";
 import { createTsume } from "./tsume-view.mjs";
 import { createReply } from "./reply-view.mjs";
+import { createSave } from "./save-view.mjs";
 import { createThreat } from "./threat-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { createHistory } from "./history-view.mjs";
@@ -433,6 +434,7 @@ function drawHome() {
     h("h2", {}, "受け方の練習"),
     btn("王手の受けを選ぶ練習をする", reply.begin),
     btn("詰めろに気づく練習をする", threat.begin),
+    btn("取られそうな駒を助ける練習をする", rescue.begin),
     h("h2", {}, "終盤の練習"),
     btn("どちらの玉が先に詰むかをくらべる", race.begin),
     btn("やさしい5手詰を解く", tsume.choose),
@@ -932,6 +934,7 @@ const threat = createThreat(practiceUi);
 const race = createRace(practiceUi);
 const tsume = createTsume(practiceUi);
 const reply = createReply(practiceUi, () => tryEscape());
+const rescue = createSave(practiceUi);
 
 // 棒銀を覚えたあとの2つ。合格の前でも、自分で選んで練習できる
 const beyond = {

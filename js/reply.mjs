@@ -1,6 +1,6 @@
 // 王手の受けを選ぶ練習。何通りかある受けのうち、詰まされる手と、駒を大きく損する手を見分ける
 import { DROP_MIN, LOSS_MIN, LOSS_PLIES, REPLY_GAMES, REPLY_MATE, REPLY_MIN } from "./config.mjs";
-import { exchange, legalMoves, positionFrom } from "./rules.mjs";
+import { exchange, legalMoves, playable, positionFrom } from "./rules.mjs";
 import { toCp } from "./score.mjs";
 import { explain } from "./teach.mjs";
 
@@ -37,7 +37,8 @@ export const ownReplies = (games) => games.filter((g) => g.drops).slice(-REPLY_G
   .filter(({ moves, kind }) => { const pos = positionFrom(moves); return kind !== "missedMate" && pos.checked && legalMoves(pos).length >= REPLY_MIN; });
 
 // だめな受けのあとを、盤で1手ずつ見せる画面。かわりの手は、考え直すまで言わない
-export function whyBad(moves, move, { kind, line }) {
+export function whyBad(moves, move, { kind, line: pv }) {
+  const line = playable([...moves, move], pv); // エンジンの読み筋の末尾には、指せない印が付くことがある
   const { steps } = explain(moves, { ply: moves.length, move, kind, best: [], line });
   const mated = legalMoves(positionFrom([...moves, move, ...line])).length === 0; // 読み筋が詰みまで届かないこともある
   return kind === "mated" ? steps.slice(1, line.length + (mated ? 2 : 1)) : steps.slice(1);

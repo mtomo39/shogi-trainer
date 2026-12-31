@@ -359,6 +359,72 @@ check("中盤: 解析の終わった長い対局がなければ、ホームに�
   await seed(page, { games: [GAME("1")] });
   assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /中盤の練習/);
 });
+check("助け方: 損な手を選ぶと相手の次の手をさがして理由を見る。くらべる。5つで終わり、記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url), { SAVES } = await import("../js/save-boards.mjs");
+  await first(page);
+  await page.reload();
+  await ready(page);
+  const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/save${n}.png` }); };
+  const rest = [...SAVES];
+  await button(page, "取られそうな駒を助ける練習をする");
+  await see(page, "どう助ける？");
+  await shot(1);
+  const one = rest.shift();
+  await playUsi(page, one.trap);
+  await see(page, "相手なら、どこへ指す？");
+  await shot(2);
+  await tap(page, sq(one.line.slice(2, 4)));
+  await see(page, "見つけました");
+  await shot(3);
+  await button(page, "この先を見る");
+  await see(page, "この手は、損です");
+  await shot(4);
+  await toEnd(page);
+  await shot(5);
+  await button(page, "もう一度考える");
+  await playUsi(page, one.ok.split(" ")[0]);
+  await see(page, "良い手です");
+  await shot(6);
+  await button(page, "くらべる");
+  await see(page, "もし、こう指していたら");
+  await toEnd(page);
+  for (let i = 2; i <= 5; i++) {
+    await button(page, "次の盤へ");
+    await see(page, `${i} / 5`);
+    await playUsi(page, rest.shift().ok.split(" ")[0]);
+  }
+  await button(page, "おわり");
+  await see(page, "5問のうち、4問を1回で正解");
+  await see(page, "先生の見立て");
+  await shot(7);
+  assert.deepEqual((await saved(page))?.quizzes ?? [], []);
+});
+check("助け方: 選んだ手がエンジンで調べる手でも理由が出る。最後の1問は、自分の対局の盤", async ({ context, url }) => {
+  const page = await open(context, url), { SAVES } = await import("../js/save-boards.mjs");
+  const { positionFrom, legalMoves } = await import("../js/rules.mjs"), { rescued, unpack } = await import("../js/save.mjs");
+  const q = unpack(SAVES[0]);
+  await seed(page, { games: [{ ...GAME("s"), moves: [...q.moves, q.trap], drops: [{ ply: q.moves.length, move: q.trap, kind: "material", drop: 900, best: [q.ok[0]], line: q.line }], evals: Array(q.moves.length + 2).fill({ score: { cp: 0 }, pv: [] }) }] });
+  await page.evaluate(() => { Math.random = () => 0.99; }); // 盤を後ろから出す
+  await button(page, "取られそうな駒を助ける練習をする");
+  const rest = [...SAVES];
+  for (let i = 1; i < 5; i++) {
+    await see(page, `${i} / 5`);
+    const board = unpack(rest.pop());
+    if (i === 1) {
+      const wrong = unpack(SAVES.at(-1)), p = positionFrom(wrong.moves);
+      await playUsi(page, legalMoves(p).find((m) => m[1] !== "*" && !m.endsWith("+") && !rescued(p, m, wrong.square)));
+      await page.waitForFunction(() => /どこへ指す？|もっと良い手|この手は、/.test(document.body.innerText), { timeout: 30000 });
+      if (await page.evaluate(() => document.body.innerText.includes("どこへ指す？"))) { await button(page, "わからない"); await button(page, "この先を見る"); }
+      await toEnd(page);
+      await button(page, "もう一度考える");
+    }
+    await playUsi(page, board.ok[0]);
+    await button(page, "次の盤へ");
+  }
+  await see(page, "あなたの対局の盤です", 30000);
+  await fits(page);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/save8.png` });
+});
 check("受け方: 3つのおさらいで、王手を、取る・間に置く・逃げるで受ける", async ({ context, url }) => {
   const page = await open(context, url);
   const shot = (n) => process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}/escape${n}.png` });
