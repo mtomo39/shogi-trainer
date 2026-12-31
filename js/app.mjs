@@ -11,6 +11,7 @@ import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
 import { createMiddle } from "./middle-view.mjs";
 import { createRace } from "./race-view.mjs";
+import { createTsume } from "./tsume-view.mjs";
 import { createReply } from "./reply-view.mjs";
 import { createSave } from "./save-view.mjs";
 import { createThreat } from "./threat-view.mjs";
@@ -436,6 +437,7 @@ function drawHome() {
     btn("取られそうな駒を助ける練習をする", rescue.begin),
     h("h2", {}, "終盤の練習"),
     btn("どちらの玉が先に詰むかをくらべる", race.begin),
+    btn("やさしい5手詰を解く", tsume.choose),
     ...(middle.any() ? [h("h2", {}, "中盤の練習"), btn("次に何をするかを考える", middle.begin)] : []),
     ...cards(true),
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
@@ -930,6 +932,7 @@ const follow = createFollow(practiceUi);
 const middle = createMiddle(practiceUi);
 const threat = createThreat(practiceUi);
 const race = createRace(practiceUi);
+const tsume = createTsume(practiceUi);
 const reply = createReply(practiceUi, () => tryEscape());
 const rescue = createSave(practiceUi);
 
