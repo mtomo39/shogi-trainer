@@ -62,8 +62,8 @@ button:disabled:not(.cell, .piece) { opacity: .45; }
 .title small { font-size: 12px; color: #6a4a16; }
 .side { font-size: 13px; }
 .bar { display: flex; gap: 8px; height: 58px; padding: 6px 8px; }
-.bar > button { flex: 1; white-space: pre-line; line-height: 18px; }
-.bar > .main { flex: 2; }
+#app .bar > button { flex: 1; padding: 0 6px; white-space: pre-line; line-height: 18px; }
+#app .bar > .main { flex: 2; }
 
 /* 説明を読む画面。盤を小さくして、文章の場所を空ける */
 .talk { height: 84px; margin: 0; padding: 4px 10px; overflow-y: auto; white-space: pre-line; font-size: 14px; line-height: 19px; }

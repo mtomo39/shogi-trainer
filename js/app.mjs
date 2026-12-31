@@ -1,4 +1,4 @@
-import { BACK_FAILS, CANDIDATES, CAUSES_MAX, FAILS_SHOWN, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, OPPONENT_NODES, QUIZ_COUNT, YET_MAX } from "./config.mjs";
+import { BACK_FAILS, CANDIDATES, CAUSES_MAX, FAILS_SHOWN, GOAL_MOVES, HABIT_RUNS, LEVEL_GAMES, MIDDLE_EDGE, OPPONENT_NODES, QUIZ_COUNT, YET_MAX } from "./config.mjs";
 import { analyzeGame, fillLines, reviewMove, spotSlip } from "./analyze.mjs";
 import { pickForReview } from "./blunder.mjs";
 import { createBoard, moveName } from "./board.mjs";
@@ -16,6 +16,7 @@ import { createReply } from "./reply-view.mjs";
 import { createSave } from "./save-view.mjs";
 import { createThreat } from "./threat-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
+import { makeHint, sideText } from "./hint.mjs";
 import { createHistory } from "./history-view.mjs";
 import { checkers, ESCAPES, kingUsi, safe, WAYS, wayOf } from "./escape.mjs";
 import { castleSlip, CONCEPTS, makeQuiz, makeReach, targetQuiz } from "./coach.mjs";
@@ -24,6 +25,7 @@ import { judgeLevel, LEVEL_MAX } from "./level.mjs";
 import { MIGI } from "./migi.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, passed, playable, positionFrom, takeable } from "./rules.mjs";
+import { toCp } from "./score.mjs";
 import { createShare } from "./share.mjs";
 import { explainStuck, noteSlip } from "./stuck.mjs";
 import { createSwitch, SWITCH } from "./switch-view.mjs";
@@ -33,6 +35,7 @@ import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, explainLast, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
 import { changes, nextUp, settle, understand } from "./understand.mjs";
+import { createWhatIf } from "./whatif-view.mjs";
 import { versionLine, VERSIONS } from "./versions.mjs";
 
 const TACTICS = [BOGIN, MIGI];
@@ -50,6 +53,7 @@ let store;
 let visit = 0; // 画面を移るたびに増やす。前の画面で頼んだ処理の結果を捨てるために使う
 let notice = ""; // ホームに出す一度きりのお知らせ
 let lastAnalysis = Promise.resolve();
+let hinting = null; // ヒントを出したままにしている対局
 let slips = {}; // 今の対局で続いている評価落ち。shortcut: 保存しないので、開き直すと数え直す
 
 class Left extends Error {} // 画面を離れたので処理をやめる
@@ -607,16 +611,56 @@ function game(asked = 0) {
   function turn() {
     if (current.moves.length % 2 === 1) return reply();
     draw(true);
+    t.talk("");
     t.say(`${current.moves.length + 1}手目・あなたの番`, lastMoveText(current.moves));
-    t.ask((usi) => { if (add(usi)) reply(); },
-      btn("投了", () => { if (confirm("投了しますか？")) finish({ result: "lose", by: "resign" }); }),
-      current.moves.length > 1 && btn("今の手\nを解説", reviewLast));
+    askMove(btn("投了", resign), current.moves.length > 1 && btn("今の手\nを解説", reviewLast), btn("ヒント", () => { hinting = current.id; showHint(); }));
     const n = current.moves.length;
-    ready = { n, lines: engine.search([...current.moves], SEARCH).then((r) => r.lines, () => null) };
+    ready = { n, top: null, lines: engine.search([...current.moves], SEARCH).then((r) => r.lines, () => null) };
+    const mine = ready;
+    mine.lines.then((lines) => { mine.top = lines?.[0].score ?? null; });
+    if (hinting === current.id) return showHint();
     if (!tactic || n > GOAL_MOVES * 2) return;
     if (n < GOAL_MOVES * 2) return showGoal();
     t.say(`${n + 1}手目・あなたの番`, `${COURSES[tactic.id]}の案内は終わり`);
     t.talk(`案内はここまでです。ここからは、上から順に見ます。\n${ORDER}`);
+  }
+
+  const askMove = (...extra) => t.ask((usi) => { if (add(usi)) reply(); }, ...extra);
+
+  // 勝っているのに、次の手がわからなくて投了することがある。そのときは、先に知らせる
+  function resign() {
+    const good = ready?.top && toCp(ready.top) >= MIDDLE_EDGE;
+    if (confirm(good ? `${sideText(ready.top)}\n「ヒント」を見ながら、続けることもできます。\nそれでも投了しますか？` : "投了しますか？")) finish({ result: "lose", by: "resign" });
+  }
+
+  // 何をすればよいかを、1段ずつくわしく出す。盤はそのまま指せる。閉じるまで、次の番にも1段目を出す
+  async function showHint() {
+    const n = current.moves.length, moves = [...current.moves], left = () => t.id !== visit || current.moves.length !== n || hinting !== current.id;
+    const close = btn("ヒントを\n閉じる", () => { hinting = null; turn(); });
+    t.say(`${n + 1}手目・あなたの番`, "ヒントを調べています");
+    t.talk("この盤で何をすればよいか、調べています。\n待たずに指すこともできます。");
+    askMove(close);
+    const lines = await ready.lines;
+    if (left()) return;
+    if (!lines) return t.talk("調べられませんでした。「ヒントを閉じる」を押して、もう一度「ヒント」を押してください。");
+    if (tactic && n < GOAL_MOVES * 2 && told?.n !== n) {
+      try {
+        told = { n, ...await guide(tactic, moves, lines, { search: (...args) => { if (left()) throw new Left(); return engine.search(...args); } }) };
+      } catch { /* 目標が出なくても、盤からのヒントは出せる */ }
+      if (left()) return;
+    }
+    const { steps } = makeHint(moves, lines, tactic && told?.n === n ? { tactic, ...told } : null);
+    const step = (i) => {
+      if (i === steps.length - 1 && !current.assist) {
+        current.assist = true; // 指す手まで見た対局は、レベルに数えない
+        if (!save()) return;
+      }
+      t.say(`${n + 1}手目・あなたの番`, `ヒント ${i + 1} / ${steps.length}`);
+      t.talk(steps[i].text);
+      t.mark(steps[i].marks);
+      askMove(close, i < steps.length - 1 && btn(i === 0 ? "どの駒？" : "指す手を\n見る", () => step(i + 1)));
+    };
+    step(0);
   }
 
   // 序盤は次の目標を出す。待たずに指せるように、わかってから足す
@@ -631,7 +675,7 @@ function game(asked = 0) {
     } catch {
       return; // 目標が出なくても対局は続けられる
     }
-    if (left()) return;
+    if (left() || hinting === current.id) return;
     const { name, squares } = tell(tactic, positionFrom(moves), told.goal, told.move);
     t.say(`${n + 1}手目・あなたの番`, `${COURSES[tactic.id]}の次の目標：${name}`);
     t.mark(Object.fromEntries(squares.map((s) => [s, told.goal === "defend" ? "missed" : "hit"])));
@@ -652,12 +696,15 @@ function game(asked = 0) {
       if (teach.id === visit) teach.engineFailed(reviewLast);
       return;
     }
-    if (teach.id === visit) playSteps(teach, moves, explainLast(moves, found), back, [btn("続きを指す", back, "main")]);
+    if (teach.id !== visit) return;
+    if (!found.bad) return playSteps(teach, moves, explainLast(moves, found), back, [btn("続きを指す", back, "main")]);
+    teach.side.append(btn("対局へ", back));
+    whatIf(teach, moves, found, () => [btn("続きを指す", back, "main")]);
   }
 
   async function reply() {
     draw(false);
-    t.talk("");
+    t.talk(hinting === current.id ? "相手の手を待っています。" : ""); // ヒントのあいだ、盤の大きさを1手ごとに変えない
     t.say("相手が考えています");
     t.buttons();
     const ply = current.moves.length - 1;
@@ -675,13 +722,14 @@ function game(asked = 0) {
     const go = () => { t.talk(""); if (add(usi)) turn(); };
     if (drop?.kind) return offer(drop, go);
     if (drop && options) slips = { id: current.id, ...noteSlip(slips, ply) };
-    if (drop && options && slips.stop) stuck(drop, options, slips.stop, go);
+    const lost = drop && options && slips.stop ? explainStuck(current.moves.slice(0, -1), drop, options, slips.stop) : null;
+    if (lost && !lost.vague) stuck(lost, go); // 理由を見せられないときは、止めない
     else go();
   }
 
   // 続けて悪くなったら止めて、見る順番を教える。駒が取られそうだったときは、先に盤をさわって見つけてもらう
-  function stuck(found, lines, plies, go) {
-    const moves = current.moves.slice(0, -1), pos = positionFrom(moves), { goal, title, steps } = explainStuck(moves, found, lines, plies);
+  function stuck({ goal, title, steps }, go) {
+    const moves = current.moves.slice(0, -1), pos = positionFrom(moves);
     const resume = () => game(current.moves.length);
     const redo = () => {
       delete current.level; // やり直した対局では、レベルも理解も判定しない
@@ -704,12 +752,13 @@ function game(asked = 0) {
   // 終局を待たずに説明を見るか訊く
   function offer(drop, go) {
     t.say("ちょっと待ってください", "相手はまだ指していません");
-    t.talk(`${OFFER[drop.kind]}\nここで説明を見ますか？ 見たあと、続きから指せます。`);
-    t.buttons(btn("このまま続ける", go), btn("説明を見る", () => {
+    t.talk(`${OFFER[drop.kind]}\n盤で、ためしてみますか？ そのあと、続きから指せます。`);
+    t.buttons(btn("このまま続ける", go), btn("ためしてみる", () => {
       const moves = current.moves.slice(0, drop.ply);
       const teach = table("teach", home);
       const resume = () => game(current.moves.length);
-      playSteps(teach, moves, explain(moves, drop), resume, [
+      teach.side.append(btn("対局へ", resume));
+      whatIf(teach, moves, drop, () => [
         btn("終わる（負け）", () => finish({ result: "lose", by: "resign" })), btn("続きを指す", resume, "main")]);
     }, "main"));
   }
@@ -757,7 +806,8 @@ function analysis(g, back) {
 }
 
 function result(g, addedCount = 0, back) {
-  const picked = pickForReview(g.drops);
+  // 理由を盤で見せられない手は、言わない。手順を残していない前の版の対局は、開いたときに調べる
+  const picked = pickForReview(g.drops.filter((d) => !d.line || !explain(g.moves.slice(0, d.ply), d).vague));
   const teach = (i) => lesson(picked.map((drop) => ({ g, drop })), i, () => result(g, 0, back));
   // この対局が最後なら、その前と比べてレベルの上がり下がりを知らせる
   const { games } = store.state;
@@ -774,9 +824,9 @@ function result(g, addedCount = 0, back) {
     head(RESULTS[g.result], back && btn("過去の対局へ", back)),
     now === before ? null : h("p", { className: "card" }, h("b", {}, now > before ? `レベル${now}に上がりました！` : `レベル${now}に下がりました`),
       now > before ? "次は、もう少し強い相手です。" : "次は、もう少し弱い相手です。ドリルで弱点を直してから、また上がりましょう。"),
-    picked.length === 0 ? h("p", {}, "大きく悪い手はありませんでした。") : h("p", {}, "この対局で悪かった手です。盤で1手ずつ説明します。"),
+    picked.length === 0 ? h("p", {}, g.drops.length > 0 ? "1手か2手先を見ればわかる、悪い手はありませんでした。" : "大きく悪い手はありませんでした。") : h("p", {}, "この対局で悪かった手です。盤で、自分で指しながら確かめます。"),
     picked.length > 0 ? h("div", { className: "list" }, ...items) : null,
-    picked.length > 0 ? btn("説明を見る", () => teach(0), "main") : null,
+    picked.length > 0 ? btn("ためしてみる", () => teach(0), "main") : null,
     youCard(() => result(g, 0, back), changed),
     nextCard(),
     levelCard(),
@@ -802,7 +852,7 @@ function lesson(items, index, back) {
   const t = table("teach", home);
   const { g, drop } = items[index];
   const moves = g.moves.slice(0, drop.ply);
-  t.side.textContent = `${index + 1} / ${items.length}`;
+  t.side.append(btn("もどる", back));
 
   async function start() {
     t.show({ pos: positionFrom(moves), canMove: false, assist: NO_ASSIST, lastMove: moves.at(-1) });
@@ -820,7 +870,7 @@ function lesson(items, index, back) {
       Object.assign(drop, filled);
       if (!save()) return;
     }
-    playSteps(t, moves, explain(moves, drop), back, [btn("もどる", back),
+    whatIf(t, moves, drop, () => [btn("もどる", back),
       index < items.length - 1 ? btn("次の悪かった手", () => lesson(items, index + 1, back), "main") : btn("おわり", home, "main")]);
   }
   start();
@@ -931,6 +981,7 @@ const practiceUi = { h, btn, head, show, table, playSteps, poseQuiz, showAnswer,
   state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves) => follow.from(moves) };
 const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
+const whatIf = createWhatIf(practiceUi);
 const middle = createMiddle(practiceUi);
 const threat = createThreat(practiceUi);
 const race = createRace(practiceUi);

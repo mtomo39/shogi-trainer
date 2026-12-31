@@ -58,3 +58,17 @@ test("形勢を互角に近づけるためでも、駒をただで渡さない�
   assert.equal(chooseMove(pos, [L("8c8d", { cp: 900 }), L("2b7g+", { cp: 0 })]), "8c8d");
   assert.equal(chooseMove(pos, [L("2b7g+", { cp: 0 }), L("8c8d", { cp: -900 })]), "2b7g+");
 });
+// 後手の4四の角が、4五の歩にねらわれている
+const HANGING = "2g2f 3c3d 4g4f 2b4d 4f4e".split(" ");
+test("前からねらわれていた駒も、弱い相手は放っておかない", () => {
+  const pos = positionFrom(HANGING);
+  assert.ok(takeable(positionFrom([...HANGING, "8c8d"])).includes("4d")); // 放っておくと取られる
+  for (let i = 0; i < 60; i++) {
+    const usi = chooseMove(pos, [L("8c8d", { cp: 0 })], 1, sequence(0, i / 60, (i * 7 % 60) / 60));
+    assert.deepEqual(takeable(positionFrom([...HANGING, usi])), [], usi);
+  }
+});
+test("いちばん良い手でも、ほかとほぼ同じなら、駒を渡さないほうを指す", () => {
+  const pos = positionFrom(["7g7f", "3c3d", "2g2f"]);
+  assert.equal(chooseMove(pos, [L("2b7g+", { cp: 0 }), L("8c8d", { cp: -200 })]), "8c8d");
+});

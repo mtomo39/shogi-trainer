@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describe, explain, explainLast, hint } from "../js/teach.mjs";
+import { describe, explain, explainLast, hint, surelyGains } from "../js/teach.mjs";
 import { positionFrom } from "../js/rules.mjs";
 
 const MATE_IN_1 = "2h4h 5c5d 2g2f 6a6b 4h1h 2c2d 5i5h 4c4d 7g7f 8b9b 8h4d 4a3b 6i7h 1c1d 4d6b+ 5a4a".split(" "); // G*5b で詰み
@@ -73,10 +73,6 @@ test("得して取れる駒を取らなかったときは、そう教える", ()
 });
 test("かわりの手と見くらべて、理由の1つを言う", () => {
   const n = (moves, o) => explain(moves, drop({ ply: moves.length, kind: null, ...o }));
-  // 何手か先で駒を得できた
-  const gain = n(OPEN, { move: "9g9f", line: ["8c8d"], best: ["2g2f", "2b5e", "8h5e"] });
-  assert.equal(gain.title, "角を取るチャンスをのがした");
-  assert.match(all(gain), /8点の得/);
   // 相手に成りこまれる
   const enter = n(["7g7f", "3c3d", "8h7g", "9c9d"], { move: "7g6h", line: ["2b9i+"], best: ["2g2f"] });
   assert.equal(enter.title, "相手の角に成りこまれる手");
@@ -87,12 +83,14 @@ test("かわりの手と見くらべて、理由の1つを言う", () => {
   // 王手される
   const check = n(["5g5f", "5c5d", "5i5h", "8b5b"], { move: "9g9f", line: ["5d5e", "5f5e", "5b5e"], best: ["5h6h"] });
   assert.equal(check.title, "玉が王手される手");
-  for (const e of [gain, enter, own, check]) assert.match(all(e), /理由の1つ/);
+  for (const e of [enter, own, check]) assert.match(all(e), /理由の1つ/);
 });
 test("理由を盤から言えない手は、そう言う", () => {
   const e = explain(OPEN, drop({ kind: null, move: "9g9f", line: ["8c8d"] }));
   assert.equal(e.title, "もっと良い手があった");
-  assert.match(all(e), /言いきれません/);
+  assert.match(all(e), /何手も先/);
+  assert.equal(e.vague, true);
+  assert.doesNotMatch(all(e), /相手は、/); // 読み筋を、理由なしで見せない
 });
 test("ヒントはレベルが上がるほど減る", () => {
   const drill = { moves: OPEN, kind: "material" };
@@ -121,3 +119,39 @@ test("今の手の解説: 悪手なら理由を、悪手でなければそのこ
 
 test("駒のドリルは、いちばん良い手をさがすと言う", () =>
   assert.match(hint(3, { kind: "material", moves: OPEN }), /いちばん良い手/));
+
+test("駒を得する手順は、相手がどう受けても得できるときだけ見せ、そのことを言う", () => {
+  const moves = "8g8f 3c3d 3i4h 5a5b 3g3f 2a3c 5i5h 3c2e".split(" "); // 2五の桂は、2六の歩でねらうと逃げられない
+  assert.equal(surelyGains(positionFrom(moves), "2g2f"), true);
+  const e = explain(moves, drop({ ply: 8, kind: null, move: "9g9f", line: ["8c8d"], best: ["2g2f", "8c8d", "2f2e"] }));
+  assert.equal(e.title, "桂を取るチャンスをのがした");
+  assert.match(all(e), /相手の手を全部調べました。どう指しても/);
+  for (const { text } of e.steps) assert.ok(text.split("\n").reduce((n, l) => n + Math.ceil(l.length / 25), 0) <= 4, text);
+  assert.equal(surelyGains(positionFrom(OPEN), "2g2f"), false);
+  // 相手がわざと角を渡すだけの手順は、チャンスとは言わない
+  const gift = explain(OPEN, drop({ kind: null, move: "9g9f", line: ["8c8d"], best: ["2g2f", "2b5e", "8h5e"] }));
+  assert.equal(gift.vague, true);
+  assert.doesNotMatch(all(gift), /5五/);
+});
+test("読み筋の中で後から打った駒を取られても、今の手で取られたとは言わない", () => {
+  const e = explain(OPEN, drop({ move: "9g9f", line: ["8c8d", "8h4d", "2b4d"], best: ["2g2f"] }));
+  assert.doesNotMatch(e.title, /取られた/);
+  assert.equal(e.vague, true);
+});
+test("取られそうな駒をそのままにした手は、その駒を見せる", () => {
+  const moves = "2g2f 3c3d 7g7f 2b8h+ 9g9f 9c9d".split(" ").slice(0, 4); // 8八に馬。7九の銀などが、ねらわれている
+  const e = explain(moves, drop({ ply: 4, kind: null, move: "9g9f", best: ["7i8h"], line: ["8h9i"] }));
+  assert.equal(e.title, "角を取れたのに、取らなかった".replace("角", "馬"));
+  const stuck = "7g7f 3c3d 2g2f 4c4d 8h4d 9c9d".split(" ");
+  const f = explain(stuck, drop({ ply: 6, kind: null, move: "9g9f", best: ["4d8h"], line: ["8c8d"] }));
+  assert.equal(f.title, "取られそうな角を、そのままにした");
+  assert.match(all(f), /4四の角は、すぐには損をしません/);
+});
+test("成った駒をすぐ取られた手は、そう言う", () => {
+  const moves = "2g2f 8c8d 2f2e 9c9d 2e2d 1c1d 2d2c+ 8d8e".split(" ");
+  const e = explain(moves, drop({ ply: 8, kind: null, move: "2c3b", best: ["2c2b"], line: ["4a3b"] }));
+  assert.doesNotMatch(all(e), /null|undefined/);
+  const f = explain("2g2f 8c8d 2f2e 9c9d 2e2d 1c1d 2d2c+ 4a5b".split(" "), drop({ ply: 8, kind: null, move: "2c3c", best: [], line: ["2b3c"] }));
+  assert.equal(f.title, "と金を取られた");
+  assert.match(all(f), /動かす先に、相手は来られる？/);
+});
