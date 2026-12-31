@@ -43,4 +43,5 @@ export function finish(course, { stage, foe, won, stopped }, today) {
 // 成功の続きの練習（follow.mjs）。段階は保存せず、練習の回から毎回計算する。FOLLOW_LAST をこえたら合格
 export const FOLLOW = "follow";
 export const FOLLOW_LAST = 3;
-export const followStage = (practices) => practices.reduce((stage, p) => (p.tactic === FOLLOW && p.stage === stage && p.result === "mate" ? stage + 1 : stage), 1);
+// base は、どの戦法の続きか。base がない回は棒銀
+export const followStage = (practices, base = "bogin") => practices.reduce((stage, p) => (p.tactic === FOLLOW && (p.base ?? "bogin") === base && p.stage === stage && p.result === "mate" ? stage + 1 : stage), 1);

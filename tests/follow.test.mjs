@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BOGIN } from "../js/bogin.mjs";
+import { MIGI } from "../js/migi.mjs";
 import { followStage } from "../js/course.mjs";
-import { fits, guideFollow, OPENING, pickStart, reach, STARTS, tellFollow, verdict } from "../js/follow.mjs";
+import { fits, guideFollow, OPENING, opening, pickStart, reach, startsOf, STARTS, tellFollow, verdict } from "../js/follow.mjs";
 import { legalMoves, mateNext, positionFrom } from "../js/rules.mjs";
 import { achieved } from "../js/tactic.mjs";
 import { describe } from "../js/teach.mjs";
@@ -103,4 +104,18 @@ test("終わりの文は、結果ごとに出る", () => {
   }
   assert.match(verdict("mate", 3, 4).text, /合格/);
   assert.match(verdict("mate", 1, 2).text, /段階2/);
+});
+
+test("右四間の続きは、右四間の盤から始まり、段階も言葉も棒銀と別", () => {
+  for (const text of startsOf("migi")) {
+    assert.ok(["dragon", "gain"].includes(achieved(MIGI, split(text), "gold")), text);
+    assert.equal(split(text).length % 2, 0, text);
+  }
+  const mine = { tactic: "migi", result: "dragon", moves: ["7g7f", "3c3d"] };
+  assert.deepEqual(pickStart([mine], () => 0.99, "migi"), mine.moves);
+  assert.ok(STARTS.includes(pickStart([mine], () => 0).join(" ")));
+  const won = { tactic: "follow", base: "migi", stage: 1, result: "mate" };
+  assert.deepEqual([followStage([won]), followStage([won], "migi")], [1, 2]);
+  assert.match(opening(1, "migi")[0], /^右四間飛車が成功した盤/);
+  assert.match(verdict("mate", 1, 2, "migi").text, /右四間飛車の成功を/);
 });

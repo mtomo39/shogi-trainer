@@ -1,7 +1,7 @@
 // 成功の続きの練習の画面。ui は app.mjs の部品
 import { FOLLOW_MOVES } from "./config.mjs";
 import { FOLLOW, FOLLOW_LAST, followStage } from "./course.mjs";
-import { fits, guideFollow, OPENING, pickStart, tellFollow, verdict } from "./follow.mjs";
+import { fits, guideFollow, opening, pickStart, tellFollow, verdict } from "./follow.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { positionFrom } from "./rules.mjs";
 import { newId } from "./store.mjs";
@@ -12,17 +12,19 @@ import { describe } from "./teach.mjs";
 const STAGES = ["1手ずつ教わる", "見る所だけを聞く", "助けなしで勝つ"];
 const LEVELS = [2, 2, 3]; // 段階ごとの、相手のレベル
 
-export function createFollow(ui) {
+// base は、どの戦法の続きか
+export function createFollow(ui, base = "bogin") {
   const { btn, engine, home, table, today } = ui;
-  const { withWords } = createWords(ui, "bogin");
-  const now = () => followStage(ui.state().practices);
+  const { withWords } = createWords(ui, base);
+  const now = () => followStage(ui.state().practices, base);
+  const start = () => pickStart(ui.state().practices, Math.random, base);
 
   // first は始まりの盤までの手。again は「もう1回」で、始めの説明を出さない
-  function begin(first = pickStart(ui.state().practices), again = false, stage = Math.min(now(), FOLLOW_LAST)) {
+  function begin(first = start(), again = false, stage = Math.min(now(), FOLLOW_LAST)) {
     const before = now(), moves = [...first], from = moves.length, label = `段階${stage}`, step = stage === 1;
     const t = table("bogin", home);
     ui.state().firstUsed ??= today();
-    const run = { id: newId(), tactic: FOLLOW, startedAt: new Date().toISOString(), stage, from, retry: stage !== before, moves: [], stops: [], result: null };
+    const run = { id: newId(), tactic: FOLLOW, ...(base !== "bogin" && { base }), startedAt: new Date().toISOString(), stage, from, retry: stage !== before, moves: [], stops: [], result: null };
     const { turn } = playRun(ui, t, { moves, run, label, helped: stage < FOLLOW_LAST, withWords, ask, end,
       over: () => null, // 勝ち負けは、指したときに決まる
       async plan() {
@@ -49,7 +51,7 @@ export function createFollow(ui) {
 
     function end(result) {
       ui.share();
-      const after = now(), { title, text } = verdict(result, before, after);
+      const after = now(), { title, text } = verdict(result, before, after, base);
       const king = result === "mate" && tellFollow(positionFrom(moves), "mate").squares;
       const again = btn("もう1回", () => begin(undefined, true, stage), after > before ? "" : "main");
       const next = after > FOLLOW_LAST ? btn("ホームへ", home, "main") : btn("次の段階へ", () => begin(), "main");
@@ -57,7 +59,7 @@ export function createFollow(ui) {
     }
 
     if (again) return turn();
-    ui.playSteps(t, moves, { title: STAGES[stage - 1], steps: OPENING[stage].map((text) => ({ moves, marks: {}, text })) }, null, [btn("始める", turn, "main")]);
+    ui.playSteps(t, moves, { title: STAGES[stage - 1], steps: opening(stage, base).map((text) => ({ moves, marks: {}, text })) }, null, [btn("始める", turn, "main")]);
   }
   return { begin: () => begin(), from: (moves) => begin(moves), passed: () => now() > FOLLOW_LAST, stage: () => Math.min(now(), FOLLOW_LAST) };
 }

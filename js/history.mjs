@@ -18,8 +18,8 @@ export const gameRow = ({ startedAt, result, level, drops }) => ({
   note: drops ? count("悪かった手", pickForReview(drops).length) : "解析がまだです",
 });
 
-export const practiceRow = ({ tactic = "bogin", startedAt, stage, result, stops }) => ({
-  title: line(day(startedAt), tactic === FOLLOW ? "成功の続き" : COURSES[tactic], stage === CHECK ? "確認" : `段階${stage}`, result === null ? "途中でやめた"
+export const practiceRow = ({ tactic = "bogin", base, startedAt, stage, result, stops }) => ({
+  title: line(day(startedAt), tactic === FOLLOW ? (base ? `${COURSES[base]}の成功の続き` : "成功の続き") : COURSES[tactic], stage === CHECK ? "確認" : `段階${stage}`, result === null ? "途中でやめた"
     : tactic === FOLLOW ? (result === "mate" ? "勝ち" : "まだ勝ちきっていない") : WON.includes(result) ? "成功" : "まだ成功していない"),
   note: count("止められた手", stops.length),
 });

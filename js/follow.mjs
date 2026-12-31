@@ -1,6 +1,6 @@
 // 成功の続き。棒銀が成功した盤から詰ますまで、自分の番のたびに、上から順に見て、最初に当てはまったことをする
 import { DROP_MIN, FOLLOW_MOVES, FOLLOW_WINNING, LOSS_MIN, LOSS_PLIES, MATE_MAX } from "./config.mjs";
-import { FOLLOW_LAST } from "./course.mjs";
+import { COURSES, FOLLOW_LAST } from "./course.mjs";
 import { mateIn1, mateNext, materialLoss, positionFrom, takeable } from "./rules.mjs";
 import { matesWithin, toCp } from "./score.mjs";
 import { DEFEND, tell, threats } from "./tactic.mjs";
@@ -63,7 +63,7 @@ export function tellFollow(pos, goal, move) {
 export const ORDER = "1 詰ませられる？　2 自分の玉は危ない？\n3 取られそうな駒は？　4 得して取れる？\n5 裏返せる？　6 玉へ向かう駒を増やせる？";
 
 // 段階の始めに言うこと。番号は段階
-export const OPENING = {
+const EACH = {
   1: ["棒銀が成功した盤です。\nここから、相手の玉を詰ますまで指します。\nどこへ逃げても取られる形が「詰み」で、勝ちです。",
     "自分の番が来るたびに、上から順に見ます。\n1 詰ませられる？\n2 自分の玉は、危ない？\n3 取られそうな駒は？",
     "4 得して取れる駒は？\n5 飛車か角は、裏返せる？\n6 玉へ向かう駒を、増やせる？\n最初に当てはまったことを、します。"],
@@ -71,25 +71,34 @@ export const OPENING = {
   3: [`今度は、何も言いません。相手も、少し強くなります。\n${ORDER}`],
 };
 
+// 戦法の名前だけを入れ替えた、段階の始めの説明
+export const opening = (stage, base = "bogin") => EACH[stage].map((text) => text.replace("棒銀", COURSES[base]));
+export const OPENING = EACH;
+
 // 自分の回に成功したものがないときの、始まりの盤
+const MIGI_STARTS = [
+  "4g4f 8c8d 2h4h 7c7d 4f4e 6c6d 4e4d 1c1d 4d4c+ 5c5d 4c5c 7d7e 4h4c+ 9c9d",
+  "4g4f 8c8d 2h4h 4a3b 6i7h 8d8e 7g7f 7c7d 3i3h 9c9d 3h4g 7a6b 4g5f 1c1d 4f4e 5c5d 4e4d 8e8f 4d4c+ 3b4c 4h4c+ P*4b 4c5d 5a4a",
+];
 export const STARTS = [
   "2g2f 8c8d 2f2e 9c9d 2e2d 2c2d 2h2d 3c3d 2d2c+ 8d8e",
   "2g2f 8c8d 2f2e 4a3b 6i7h 8d8e 3i3h 7a6b 3h2g 5c5d 2g2f 6a5b 2e2d 2c2d 2f1e 5a4b 1e2d 8e8f 8g8f P*8e 2d2c+ 3b2c P*2d 2c2d 2h2d P*2c 2d2c+ 8e8f",
   "2g2f 8c8d 2f2e 4a3b 6i7h 8d8e 3i3h 7a6b 3h2g 5c5d 2g2f 6a5b 2e2d 2c2d 2f1e 5a4b 1e2d 8e8f 8g8f P*8e P*2c 8e8f P*8d 6b5c 2c2b+ 3b2b",
 ];
-// 棒銀の練習で、飛車が入ったか駒を得した回の盤から始める。3筋へ変えた回は互角なので、使わない
-export function pickStart(practices, random = Math.random) {
-  const own = practices.filter((p) => (p.tactic ?? "bogin") === "bogin" && ["dragon", "gain"].includes(p.result)).map((p) => p.moves);
-  const list = own.length > 0 ? own : STARTS.map((t) => t.split(" "));
+export const startsOf = (base) => (base === "migi" ? MIGI_STARTS : STARTS);
+// その戦法の練習で、飛車が入ったか駒を得した回の盤から始める。3筋へ変えた回は互角なので、使わない
+export function pickStart(practices, random = Math.random, base = "bogin") {
+  const own = practices.filter((p) => (p.tactic ?? "bogin") === base && ["dragon", "gain"].includes(p.result)).map((p) => p.moves);
+  const list = own.length > 0 ? own : startsOf(base).map((t) => t.split(" "));
   return [...list[Math.floor(random() * list.length)]];
 }
 
 // 1回の終わりに言うこと。before と after は、その回の前と後の段階
-export function verdict(result, before, after) {
+export function verdict(result, before, after, base = "bogin") {
   const news = before > FOLLOW_LAST ? "もう合格しているので、段階は変わりません。" : after > FOLLOW_LAST ? "助けなしで勝ちきりました。合格です！"
     : after > before ? `段階${after}に進みました。` : "もう1回、同じ段階をやりましょう。";
   const [title, text] = {
-    mate: ["勝ちました！", "相手の玉は、どこへ逃げても取られます。\n棒銀の成功を、勝ちにつなげられました。"],
+    mate: ["勝ちました！", `相手の玉は、どこへ逃げても取られます。\n${COURSES[base]}の成功を、勝ちにつなげられました。`],
     limit: ["ここで区切ります", `${FOLLOW_MOVES}手まで指したので、終わりにします。`],
     lose: ["ここで終わりです", "あなたの玉は、どこへ逃げても取られます。これを「詰み」といいます。"],
     draw: ["ここで終わりです", "同じ形が4回出ました。"],
