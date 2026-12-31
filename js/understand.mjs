@@ -55,7 +55,7 @@ export function understand(state) {
   return TOPICS.map((topic) => {
     const { id, concepts } = topic;
     if (Object.hasOwn(COURSES, id)) return { ...topic, status: judgeCourse(state, id), fails: [] };
-    if (id === FOLLOW) return { ...topic, status: followStage(state.practices) > FOLLOW_LAST ? "known" : state.practices.some((p) => p.tactic === FOLLOW) ? "yet" : "unsure", fails: [] };
+    if (id === FOLLOW) return { ...topic, status: followStage(state.practices) > FOLLOW_LAST ? "known" : state.practices.some((p) => p.tactic === FOLLOW && !p.base) ? "yet" : "unsure", fails: [] };
     if (id === "switch") return { ...topic, ...settle([], state.quizzes.filter((q) => q.topic === id)), fails: [] }; // 対局の場面からは決めない
     const fails = games.flatMap((game) => moments(game).fails.filter((f) => concepts.includes(f.id)).map((f) => ({ ...f, game })));
     const quizzes = state.quizzes.filter((q) => q.topic === id);
@@ -74,7 +74,7 @@ export function nextUp(state, today, list = understand(state)) {
   const order = [...left.filter((x) => x.status === "back"), ...left.filter((x) => x.status !== "back")];
   // 同じものが2回続いたら、その次を出す
   const done = [...state.games.map((g) => [g.startedAt, null]), ...state.quizzes.map((q) => [q.startedAt, q.topic]),
-    ...state.practices.map((p) => [p.startedAt, p.tactic ?? "bogin"])].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-2).map((x) => x[1]);
+    ...state.practices.map((p) => [p.startedAt, p.base ?? p.tactic ?? "bogin"])].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-2).map((x) => x[1]);
   const tired = done[0] === done[1] ? done[0] : null;
   return order.find((x) => x.id !== tired) ?? order[0] ?? null;
 }

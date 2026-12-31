@@ -1701,6 +1701,27 @@ check("続き: 段階1を案内どおりに指すと勝ち、段階2へ進む", 
   await button(page, "ホーム");
   await see(page, "今は段階2 / 3です。");
 });
+check("続き: 右四間の続きは、右四間の盤から始まり、棒銀の段階と別に数える", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { ...course(PASSED), practices: [1, 2, 3].map(WON_RUN), quizzes: QUIZZES("switch") });
+  await button(page, "右四間の続きを指す");
+  await see(page, "右四間飛車が成功した盤です");
+  await shoot(page, "migi-follow-open");
+  await read(page);
+  await button(page, "始める");
+  await myTurn(page, await page.$eval(".side", (e) => parseInt(e.textContent)));
+  await shoot(page, "migi-follow-1");
+  await follow(page, 40);
+  await see(page, "勝ちました！");
+  await see(page, "右四間飛車の成功を");
+  await shoot(page, "migi-follow-won");
+  const run = (await saved(page)).practices.at(-1);
+  assert.deepEqual([run.tactic, run.base, run.stage, run.result, run.moves.slice(0, 2)], ["follow", "migi", 1, "mate", ["4g4f", "8c8d"]]);
+  await button(page, "ホーム");
+  assert.match(await words(page), /今は段階2 \/ 3です。/);
+  await button(page, "過去の対局");
+  await row(page, "右四間飛車の成功の続き　段階1");
+});
 check("続き: 段階3は何も出ず、駒を捨てる手は止める。合格すると下へ移る", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { ...course({ stage: 1 }), practices: [WON_RUN(1), WON_RUN(2), { ...WON_RUN(3), tactic: "bogin", stage: 1, foe: "open", from: undefined, result: "dragon",

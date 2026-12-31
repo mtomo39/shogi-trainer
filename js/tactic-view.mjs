@@ -247,7 +247,7 @@ export function createPractice(ui, tactic) {
       const steps = [...tactic.review(moves, result), { moves, marks: {}, text: [text, news].filter(Boolean).join("\n") }];
       withWords(t, moves, title + steps.map((s) => s.text).join(""), () => ui.playSteps(t, moves, { title, steps }, null,
         [!gameEnd(moves) && !ui.state().current && btn("このまま最後まで指す", () => ui.continueGame(moves)),
-          id === "bogin" && ["dragon", "gain"].includes(result) && btn("続きを練習する", () => ui.follow(moves)), next].filter(Boolean)));
+          ["dragon", "gain"].includes(result) && btn("続きを練習する", () => ui.follow(moves, id)), next].filter(Boolean)));
     }
 
     // 段階の始めに、この戦法とは何か（初めてのとき）と、この段階ですることを話す

@@ -425,7 +425,7 @@ function drawHome() {
   const pending = state.games.find((g) => g.drops === null);
   const count = todaysDrills(state.drills, today()).length;
   const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: () => importFile(file) });
-  const cards = (passed) => { const list = [...lessons, beyond].filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
+  const cards = (passed) => { const list = [...lessons, beyond, migiBeyond].filter((l) => l.passed() === passed); return list.length > 0 ? [h("h2", {}, "戦法の練習"), ...list.map((l) => l.card())] : []; };
   const you = youCard(home);
   show("home",
     h("h1", {}, "将棋トレーナー", h("small", { className: "version" }, versionLine().join("　"))),
@@ -465,7 +465,7 @@ function versions() {
 
 // 序盤の案内を出す戦法。最後に練習したもので、合格するまで。なければ null
 const guided = () => {
-  const tactic = TACTICS.find((x) => x.id === store.state.practices.at(-1)?.tactic) ?? BOGIN;
+  const tactic = TACTICS.find((x) => x.id === (store.state.practices.at(-1)?.base ?? store.state.practices.at(-1)?.tactic)) ?? BOGIN;
   return store.state[tactic.id].passed === null ? tactic : null;
 };
 
@@ -978,9 +978,10 @@ function problem(queue, index) {
 // ---- 戦法の練習 ----
 
 const practiceUi = { h, btn, head, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
-  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves) => follow.from(moves) };
+  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves, id) => (id === "migi" ? migiFollow : follow).from(moves) };
 const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
+const migiFollow = createFollow(practiceUi, "migi");
 const whatIf = createWhatIf(practiceUi);
 const middle = createMiddle(practiceUi);
 const threat = createThreat(practiceUi);
@@ -988,6 +989,14 @@ const race = createRace(practiceUi);
 const tsume = createTsume(practiceUi);
 const reply = createReply(practiceUi, () => tryEscape());
 const rescue = createSave(practiceUi);
+
+// 右四間飛車を覚えたあとの1つ
+const migiBeyond = {
+  passed: migiFollow.passed,
+  card: () => h("div", { className: "card" }, h("b", {}, "右四間飛車のその先"),
+    h("p", {}, `右四間飛車が成功した盤から、相手の玉を詰ますまで指します。${migiFollow.passed() ? "合格しています。" : `今は段階${migiFollow.stage()} / ${FOLLOW_LAST}です。`}`),
+    btn("右四間の続きを指す", migiFollow.begin)),
+};
 
 // 棒銀を覚えたあとの2つ。合格の前でも、自分で選んで練習できる
 const beyond = {
