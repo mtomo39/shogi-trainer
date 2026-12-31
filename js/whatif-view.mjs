@@ -10,11 +10,11 @@ import { askText, outcome, resultText, resultTitle } from "./whatif.mjs";
 
 const NO_ASSIST = { attacks: false, threatened: false };
 
-// moves は悪かった手の直前まで、drop はその手。ending は終わりのボタンを作る関数
+// moves は悪かった手の直前まで、drop はその手。ending は終わりのボタンを作る関数で、見つけた手を渡す。note は、見つけたあとに添える文
 export function createWhatIf(ui) {
   const { btn, engine, isCurrent, playSteps } = ui;
 
-  return function whatIf(t, moves, drop, ending) {
+  return function whatIf(t, moves, drop, ending, note = "") {
     const best = drop.best[0];
     let tries = []; // 今の悪い手について、試した結果
     const view = (at, more = {}) => t.show({ pos: positionFrom(at), canMove: false, assist: NO_ASSIST, lastMove: at.at(-1), ...more });
@@ -91,9 +91,9 @@ export function createWhatIf(ui) {
     function show(usi, title) {
       const pos = positionFrom(moves);
       t.say(title, `${moves.length + 1}手目`);
-      t.talk(`${describe(pos, usi, false)}\n${purpose(pos, usi)}${usi === best || !best ? "" : "\nこの手でも、大きな損はしません。"}`);
+      t.talk(`${describe(pos, usi, false)}\n${purpose(pos, usi)}${usi === best || !best ? "" : "\nこの手でも、大きな損はしません。"}${note && `\n${note}`}`);
       view(moves, { marks: moveMarks(usi) });
-      t.buttons(...ending());
+      t.buttons(...ending(usi));
     }
     flow(drop);
   };

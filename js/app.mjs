@@ -559,8 +559,8 @@ function table(name, onHome) {
 
 // ---- 対局 ----
 
-// asked は、説明を見るかをもう訊いた手数。同じ手で二度訊かない
-function game(asked = 0) {
+// asked は、説明を見るかをもう訊いた手数。同じ手で二度訊かない。first があれば、すぐにその手を指す
+function game(asked = 0, first = null) {
   const current = store.state.current;
   const strength = current.level ?? level().level; // 練習の続きには level がない
   const t = table("game", home);
@@ -633,6 +633,15 @@ function game(asked = 0) {
     if (confirm(good ? `${sideText(ready.top)}\n「ヒント」を見ながら、続けることもできます。\nそれでも投了しますか？` : "投了しますか？")) finish({ result: "lose", by: "resign" });
   }
 
+  // 対局を moves の盤までもどす。usi があれば、もどした盤でその手を指す
+  function takeBack(moves, usi) {
+    delete current.level; // やり直した対局では、レベルも理解も判定しない
+    Object.assign(current, { moves: [...moves], assist: true });
+    if (save()) game(usi ? moves.length + 1 : 0, usi);
+  }
+  const redoNote = () => (current.level ? "指し直すと、この対局はレベルに数えません。" : "");
+  const redoButton = (moves, usi) => btn("この手で\n指し直す", () => takeBack(moves, usi), "main");
+
   // 何をすればよいかを、1段ずつくわしく出す。盤はそのまま指せる。閉じるまで、次の番にも1段目を出す
   async function showHint() {
     const n = current.moves.length, moves = [...current.moves], left = () => t.id !== visit || current.moves.length !== n || hinting !== current.id;
@@ -699,7 +708,7 @@ function game(asked = 0) {
     if (teach.id !== visit) return;
     if (!found.bad) return playSteps(teach, moves, explainLast(moves, found), back, [btn("続きを指す", back, "main")]);
     teach.side.append(btn("対局へ", back));
-    whatIf(teach, moves, found, () => [btn("続きを指す", back, "main")]);
+    whatIf(teach, moves, found, (usi) => [btn("もどさず\n続ける", back), ...(usi ? [redoButton(moves, usi)] : [])], redoNote());
   }
 
   async function reply() {
@@ -731,11 +740,7 @@ function game(asked = 0) {
   function stuck({ goal, title, steps }, go) {
     const moves = current.moves.slice(0, -1), pos = positionFrom(moves);
     const resume = () => game(current.moves.length);
-    const redo = () => {
-      delete current.level; // やり直した対局では、レベルも理解も判定しない
-      Object.assign(current, { moves, assist: true });
-      if (save()) game();
-    };
+    const redo = () => takeBack(moves);
     t.say("ちょっと待ってください", "相手はまだ指していません");
     t.talk("この何手か、もっと良い手が続けてありました。\n何をすればよいか、いっしょに見ますか？ 見たあと、続きから指せます。");
     t.buttons(btn("このまま続ける", go), btn("いっしょに見る", () => {
@@ -752,18 +757,19 @@ function game(asked = 0) {
   // 終局を待たずに説明を見るか訊く
   function offer(drop, go) {
     t.say("ちょっと待ってください", "相手はまだ指していません");
-    t.talk(`${OFFER[drop.kind]}\n盤で、ためしてみますか？ そのあと、続きから指せます。`);
-    t.buttons(btn("このまま続ける", go), btn("ためしてみる", () => {
-      const moves = current.moves.slice(0, drop.ply);
+    t.talk(`${OFFER[drop.kind]}\n盤で、ためしてみますか？ そのあと、指し直せます。\n${redoNote()}`);
+    const moves = current.moves.slice(0, drop.ply);
+    t.buttons(btn("このまま\n続ける", go), btn("1手もどす", () => takeBack(moves)), btn("ためしてみる", () => {
       const teach = table("teach", home);
       const resume = () => game(current.moves.length);
       teach.side.append(btn("対局へ", resume));
-      whatIf(teach, moves, drop, () => [
-        btn("終わる（負け）", () => finish({ result: "lose", by: "resign" })), btn("続きを指す", resume, "main")]);
+      whatIf(teach, moves, drop, (usi) => [
+        btn("終わる\n（負け）", () => finish({ result: "lose", by: "resign" })), btn("もどさず\n続ける", resume), ...(usi ? [redoButton(moves, usi)] : [])], redoNote());
     }, "main"));
   }
 
-  turn();
+  if (!first) turn();
+  else if (add(first)) reply();
 }
 
 function lastMoveText(moves) {
