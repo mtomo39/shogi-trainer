@@ -204,35 +204,48 @@ check("速さ: 詰ます・受ける・攻めるを選び、盤で指す。間�
   await see(page, "先に詰まされると負けます");
   assert.deepEqual((await saved(page))?.quizzes ?? [], []);
 });
-check("5手詰: 1手ずつ指して詰ませる。だめな手には助かる受けを見せ、ヒントと答えも出る。記録は増えない", async ({ context, url }) => {
-  const page = await open(context, url), { TSUME } = await import("../js/tsume-boards.mjs");
+check("5手詰: 最後まで指してから、詰んだかと、まちがえた手がわかる。王手でない手は選び直す。記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url), { TSUME } = await import("../js/tsume-boards.mjs"), { legalMoves } = await import("../js/rules.mjs");
+  const { after, boardOf, canCheck, judge } = await import("../js/tsume.mjs");
   await first(page);
   await page.reload();
   await ready(page);
   const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tsume${n}.png` }); };
-  const solve = async (q) => { const m = q.line.split(" "); for (const i of [0, 2, 4]) { await see(page, `${i + 1}手目`); await playUsi(page, m[i]); } await see(page, "詰みました"); };
+  const silent = async () => assert.doesNotMatch(await page.evaluate(() => document.querySelector("#app").innerText), /合ってい|まちがえ|詰みません/, "途中で正解がわかる");
+  const solve = async (q) => { const m = q.line.split(" "); for (const i of [0, 2, 4]) { await see(page, `${i + 1}手目`); await silent(); await playUsi(page, m[i]); } await see(page, "詰みました"); };
   await button(page, "やさしい5手詰を解く");
   await shot(1);
   await button(page, "いちばんやさしい");
-  const list = TSUME.filter((q) => q.level === 1).slice(0, 5);
+  const list = TSUME.filter((q) => q.level === 1).slice(0, 5), q = list[0], line = q.line.split(" ");
+  await playUsi(page, legalMoves(boardOf(q)).find((m) => !after(boardOf(q), m).checked));
+  await see(page, "その手は、王手ではありません");
   await shot(2);
-  await playUsi(page, list[0].wrong.split(",")[0].split(" ")[0]);
-  await see(page, "その手では、詰みません");
-  await shot(3);
-  await button(page, "もう一度考える");
-  await button(page, "ヒント");
+  // 1手目をまちがえても、王手が続くかぎり指させる
+  const [bad, save] = q.wrong.split(",").map((w) => w.split(" ")).find(([m, s]) => canCheck(after(after(boardOf(q), m), s)));
+  await playUsi(page, bad);
+  let pos = after(after(boardOf(q), bad), save), ply = 2;
+  for (; ply <= 4 && canCheck(pos); ply += 2) {
+    await see(page, `${ply + 1}手目`);
+    await silent();
+    if (ply === 2) await shot(3);
+    const usi = legalMoves(pos).find((m) => ["saved", undefined].includes(judge(pos, m, { q, ply }).why)), next = after(pos, usi);
+    await playUsi(page, usi);
+    pos = after(next, judge(pos, usi, { q, ply }).save);
+  }
+  await see(page, "詰みませんでした");
   await shot(4);
-  await playUsi(page, list[0].line.split(" ")[0]);
-  await see(page, "残りは3手詰です");
+  await button(page, "まちがえた手を見る");
+  await see(page, "まちがえたのは1手目です");
   await shot(5);
+  await button(page, "もう一度解く");
   await button(page, "ヒント");
   await button(page, "答えを見る");
   await toEnd(page);
   await see(page, "詰みです");
   await shot(6);
   await button(page, "次の問題へ");
-  for (const [i, q] of list.slice(1).entries()) {
-    await solve(q);
+  for (const [i, p] of list.slice(1).entries()) {
+    await solve(p);
     if (i === 0) await shot(7);
     await button(page, i < 3 ? "次の問題へ" : "おわり");
   }
