@@ -204,6 +204,45 @@ check("速さ: 詰ます・受ける・攻めるを選び、盤で指す。間�
   await see(page, "先に詰まされると負けます");
   assert.deepEqual((await saved(page))?.quizzes ?? [], []);
 });
+check("5手詰: 1手ずつ指して詰ませる。だめな手には助かる受けを見せ、ヒントと答えも出る。記録は増えない", async ({ context, url }) => {
+  const page = await open(context, url), { TSUME } = await import("../js/tsume-boards.mjs");
+  await first(page);
+  await page.reload();
+  await ready(page);
+  const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tsume${n}.png` }); };
+  const solve = async (q) => { const m = q.line.split(" "); for (const i of [0, 2, 4]) { await see(page, `${i + 1}手目`); await playUsi(page, m[i]); } await see(page, "詰みました"); };
+  await button(page, "やさしい5手詰を解く");
+  await shot(1);
+  await button(page, "いちばんやさしい");
+  const list = TSUME.filter((q) => q.level === 1).slice(0, 5);
+  await shot(2);
+  await playUsi(page, list[0].wrong.split(",")[0].split(" ")[0]);
+  await see(page, "その手では、詰みません");
+  await shot(3);
+  await button(page, "もう一度考える");
+  await button(page, "ヒント");
+  await shot(4);
+  await playUsi(page, list[0].line.split(" ")[0]);
+  await see(page, "残りは3手詰です");
+  await shot(5);
+  await button(page, "ヒント");
+  await button(page, "答えを見る");
+  await toEnd(page);
+  await see(page, "詰みです");
+  await shot(6);
+  await button(page, "次の問題へ");
+  for (const [i, q] of list.slice(1).entries()) {
+    await solve(q);
+    if (i === 0) await shot(7);
+    await button(page, i < 3 ? "次の問題へ" : "おわり");
+  }
+  await see(page, "5問のうち、4問を1回で正解");
+  await see(page, "1手目で、1回まちがえました");
+  await shot(8);
+  assert.deepEqual((await saved(page))?.quizzes ?? [], []);
+  await button(page, "次の5問");
+  await see(page, "5手で詰ませてください");
+});
 check("受け方: だめな受けを選ぶと、相手の次の手をさがしてから理由を見る。最後に見立てを出し、記録は増えない", async ({ context, url }) => {
   const page = await open(context, url), { REPLIES } = await boards(), used = new Set();
   await first(page);

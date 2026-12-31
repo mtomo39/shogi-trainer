@@ -11,6 +11,7 @@ import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
 import { createMiddle } from "./middle-view.mjs";
 import { createRace } from "./race-view.mjs";
+import { createTsume } from "./tsume-view.mjs";
 import { createReply } from "./reply-view.mjs";
 import { createThreat } from "./threat-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
@@ -434,6 +435,7 @@ function drawHome() {
     btn("詰めろに気づく練習をする", threat.begin),
     h("h2", {}, "終盤の練習"),
     btn("どちらの玉が先に詰むかをくらべる", race.begin),
+    btn("やさしい5手詰を解く", tsume.choose),
     ...(middle.any() ? [h("h2", {}, "中盤の練習"), btn("次に何をするかを考える", middle.begin)] : []),
     ...cards(true),
     pending ? btn("解析の続き", () => analysis(pending), "main") : null,
@@ -928,6 +930,7 @@ const follow = createFollow(practiceUi);
 const middle = createMiddle(practiceUi);
 const threat = createThreat(practiceUi);
 const race = createRace(practiceUi);
+const tsume = createTsume(practiceUi);
 const reply = createReply(practiceUi, () => tryEscape());
 
 // 棒銀を覚えたあとの2つ。合格の前でも、自分で選んで練習できる
