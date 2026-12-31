@@ -889,7 +889,7 @@ check("ドリル: 不正解、咎め方、解き直し", async ({ context, url }
   await seed(page, { drills: [DRILL] });
   await button(page, "今日のドリル（1問）");
   await screen(page, "drill");
-  await see(page, "駒を損しない手をさがしてください");
+  await see(page, "駒の取り合いも考えて、いちばん良い手をさがしてください");
   await see(page, "ここで指す手は？"); // 説明を読みながら、すぐ指せる
   await fits(page);
   await play(page, "8h", "4d");
@@ -899,9 +899,15 @@ check("ドリル: 不正解、咎め方、解き直し", async ({ context, url }
   let [d] = (await saved(page)).drills;
   assert.deepEqual([d.stage, d.due], [1, localDate(1)]);
   await toEnd(page);
+  await see(page, "次は、ここを見ましょう");
+  await fits(page);
+  await shoot(page, "drill1");
   await button(page, "もう一度指す");
   await see(page, "ここで指す手は？");
+  await see(page, "次は、ここを見ましょう"); // 解き直しの間も出しておく
   assert.equal(await page.$eval(sq("8h"), (e) => e.textContent), "角");
+  await fits(page);
+  await shoot(page, "drill2");
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "答えを見る"));
   await play(page, "2g", "2f");
   await see(page, "正解", 10000);

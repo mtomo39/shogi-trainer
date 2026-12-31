@@ -245,7 +245,7 @@ export function explainLast(moves, found) {
 // ドリルを解く前の説明。レベルが上がるほど、教えることを減らす
 export function hint(level, drill, drop) {
   if (level >= 5) return "";
-  const goal = { material: "駒を損しない手", mated: "玉が詰まされない手", missedMate: "相手の玉を詰ませる手" }[drill.kind];
+  const goal = { material: "駒の取り合いも考えて、いちばん良い手", mated: "玉が詰まされない手", missedMate: "相手の玉を詰ませる手" }[drill.kind];
   if (level >= 3) return `${goal}をさがしてください。`;
   const past = drop?.line ? `前はここで、${describe(positionFrom(drill.moves), drop.move)}\nその結果は「${explain(drill.moves, drop).title}」でした。\n` : "";
   return `${past}今度は、${goal}をさがしてください。`;

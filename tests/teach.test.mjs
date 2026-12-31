@@ -118,3 +118,6 @@ test("今の手の解説: 悪手なら理由を、悪手でなければそのこ
   assert.match(all(same), /いちばん良いと見た手と、同じです/);
   assert.doesNotMatch(all(same), /ほかに/);
 });
+
+test("駒のドリルは、いちばん良い手をさがすと言う", () =>
+  assert.match(hint(3, { kind: "material", moves: OPEN }), /いちばん良い手/));
