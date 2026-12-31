@@ -57,3 +57,7 @@ test("終わりの見立ては、いちばん多い間違いと、相手の手�
   assert.match(verdict([miss("mated", false, false)]).join(), /玉のそばへ.*0回しか/);
   assert.equal(verdict([miss("material", false, false)]).length, 1);
 });
+
+test("読み筋の末尾に指せない印があっても、理由を出せる", () => {
+  assert.ok(whyBad(["7g7f", "3c3d"], "2g2f", { kind: null, line: ["8c8d", "rep_inf"] }).length > 0);
+});
