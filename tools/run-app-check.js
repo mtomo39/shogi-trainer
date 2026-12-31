@@ -559,6 +559,30 @@ check("弱点: 診断、直し方、基礎練習、自分の失敗", async ({ co
   await button(page, "自分の失敗を盤で見る");
   await see(page, "これが、11手目の、あなたの手です。", 10000);
 });
+check("基礎練習: もう一度考えるとき、まちがいが少なければ、合っていたマスは残る", async ({ context, url }) => {
+  const page = await open(context, url);
+  await seed(page, { games: [WEAK_GAME], causes: ["a", "b"].map((key) => ({ key, date: localDate(), id: "far", type: "bishop" })) });
+  await button(page, "直し方を見る");
+  await button(page, "角の動きを練習する");
+  await see(page, "が動けるマスは？");
+  // まちがいが多いと、選び直し。合っていたマスがあれば、次は選んだまま
+  for (const x of "123456789") for (const y of "abcdefghi") await tap(page, sq(x + y));
+  await button(page, "答え合わせ");
+  await button(page, "もう一度考える");
+  assert.deepEqual(await list(page, ".chosen"), []);
+  await button(page, "答え合わせ");
+  const [one] = await list(page, ".cell.pick"); // 見落としたマスを1つ教わる
+  await button(page, "もう一度考える");
+  await tap(page, sq(one));
+  await button(page, "答え合わせ");
+  await button(page, "もう一度考える");
+  await see(page, "合っていたマスは、選んだままです。");
+  assert.deepEqual(await list(page, ".chosen"), [one]);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/retry.png` });
+  await fits(page);
+  await button(page, "答え合わせ");
+  await button(page, "答えを見る");
+});
 check("盤: 外に数字が出て、マスの列と段に合う", async ({ context, url }) => {
   const page = await startGame(context, url);
   const [files, ranks, off] = await page.evaluate(() => {

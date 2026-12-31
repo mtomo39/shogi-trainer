@@ -295,10 +295,10 @@ const canReach = (c) => hasReach(c) && makeReach(c.type, store.state.games, 1).l
 // 盤のマスをさわって答える問題を1つ出す。間違えたら答えを出さず、1つ聞き返して原因を決め、教えてから考え直させる。
 // onSolved(picked, retry) は正解、onReveal() は「答えを見る」で呼ぶ。onCause(cause) は、同じ原因が今日何回目かを返す
 function poseQuiz(t, quiz, { talk = "", onSolved, onReveal, onCause = () => 1 }) {
-  let retry = false;
+  let retry = false, kept = []; // kept は前の答えで合っていたマス。押し直させない
   // マスをさわって選ばせる画面。buttons は選んだマスの配列を受け取る
-  function choose(pos, marks, fixed, buttons) {
-    const picked = new Set();
+  function choose(pos, marks, fixed, buttons, start = []) {
+    const picked = new Set(start);
     const draw = () => t.show({ pos, canMove: false, assist: NO_ASSIST, onTap: tap,
       marks: { ...marks, ...Object.fromEntries([...picked].map((p) => [p, "chosen"])) } });
     function tap(s) {
@@ -313,11 +313,13 @@ function poseQuiz(t, quiz, { talk = "", onSolved, onReveal, onCause = () => 1 })
   function ask() {
     const { from } = quiz;
     t.say(quiz.ask, retry ? "もう一度、全部さわって答え合わせ" : "全部さわって、答え合わせ");
-    t.talk(talk);
-    choose(quiz.pos, from ? { [from]: "asked" } : {}, from, (picked) => [btn("答え合わせ", () => judge(picked()), "main")]);
+    t.talk(talk || (kept.length > 0 ? "合っていたマスは、選んだままです。" : "")); // 文がある画面には足さない。5行になってかくれる
+    choose(quiz.pos, from ? { [from]: "asked" } : {}, from, (picked) => [btn("答え合わせ", () => judge(picked()), "main")], kept);
   }
 
   function judge(picked) {
+    const right = picked.filter((s) => quiz.answers.includes(s) || quiz.also?.includes(s));
+    kept = picked.length - right.length <= 2 ? right : []; // まちがいが多いときは残さない。全部押して当てられないように
     const result = check(quiz, picked);
     if (result?.cause) return teach(result.cause);
     if (result) return probe(result.probe);
