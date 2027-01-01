@@ -1,7 +1,7 @@
 // 次に目指すこと。盤で確かめられる形だけを目標にし、その目標に近づく手を選ぶ。攻めを続けるか変えるかも、駒の数で見分ける
 import { BOGIN, silverPaths } from "./bogin.mjs";
-import { squareName } from "./board.mjs";
-import { FOLLOW_WINNING, LOSS_MIN, MIDDLE_EVEN, OK_GAP } from "./config.mjs";
+import { moveName, squareName } from "./board.mjs";
+import { FOLLOW_WINNING, LOSS_MIN, OK_GAP } from "./config.mjs";
 import { guideFollow, reach, tellFollow } from "./follow.mjs";
 import { MIGI } from "./migi.mjs";
 import { balance, exchangeGain, legalMoves, passed, positionFrom, takeable } from "./rules.mjs";
@@ -50,25 +50,62 @@ export function lane(tactic, pos) {
   return { door, stuck, mine: [...both(rest, "black").map((s) => (pawn && s === "4e" ? "4f" : s)), ...(silver && !stuck ? [silver] : [])], foe: both(pos, "white") };
 }
 
-// told は guide の答え { goal, move }。まだ攻める前なら ask は false。
-// quiz は、数の答えと、先まで読んだ答えが合っていて、問題にできるか
-export function judgeAttack(tactic, pos, told, lines) {
-  const { attack, file } = LANES[tactic.id], want = nextGoal(tactic, pos);
+// 続けるか変えるかは、駒の数だけで決める。エンジンの評価は番ごとに上下するので、使うと答えが入れかわる。
+// まだ攻める前なら ask は false
+export function judgeAttack(tactic, pos) {
+  const { attack, file, turn } = LANES[tactic.id], want = nextGoal(tactic, pos);
   if (want === "defend") return null;
   const count = lane(tactic, pos), more = count.mine.length > count.foe.length;
-  if (!attack.includes(want)) return { ...count, file, more, ask: false };
-  const line = lines.find((l) => l.pv[0] === told.move) ?? lines[0];
-  const go = attack.includes(told.goal) && ![want, told.goal].includes(LANES[tactic.id].turn) && (more || toCp(line.score) >= MIDDLE_EVEN);
-  return { ...count, file, more, go, ask: true, quiz: go === more };
+  return { ...count, file, go: more && want !== turn, ask: attack.includes(want) };
+}
+// その筋へ進む手か
+const pushes = (tactic, usi) => {
+  const { attack, turn, door } = LANES[tactic.id];
+  return door.includes(usi.slice(2, 4)) || attack.some((g) => g !== turn && tactic.goals[g].moves[usi]);
+};
+
+// この番に言うこと。見分けの答え verdict と、すすめる手 aim が食いちがわないようにする。told は guide の答え { goal, move, tried }。
+// ask は、見分けを話してよいか。push は、その筋へ進む手をすすめるか。wait は、攻めは続けるが、先にすることがある。
+// once は、数は足りないが、この1手だけは進む
+export function planTurn(moves, lines, tactic, told) {
+  const verdict = tactic && judgeAttack(tactic, positionFrom(moves));
+  if (!verdict) return { aim: nextAim(moves, lines, tactic, told), verdict };
+  const answer = (aim, ask) => {
+    const push = pushes(tactic, aim.move), calm = !aim.urgent;
+    return { aim, verdict: { ...verdict, push, ask: ask && calm, wait: !ask && !push && calm,
+      once: !ask && push && calm && verdict.ask && !verdict.go, tried: told.tried && pushes(tactic, told.tried.move) ? told.tried : null } };
+  };
+  const turned = told.goal === LANES[tactic.id].turn;
+  if (!verdict.ask || verdict.go) return answer(nextAim(moves, lines, tactic, told), verdict.ask && !turned && told.goal !== "defend");
+  const aim = nextAim(moves, lines, turned ? tactic : null, told);
+  if (aim.urgent || !pushes(tactic, aim.move)) return answer(aim, true);
+  const other = lines.filter((l) => !pushes(tactic, l.pv[0]) && (toCp(lines[0].score) - toCp(l.score) <= 2 * OK_GAP || toCp(l.score) >= FOLLOW_WINNING));
+  // ほかの手がはっきり劣るときだけ、進む手をすすめる。見分けの決まりとは合わないので、そう断る
+  return other.length > 0 ? answer(nextAim(moves, other), true) : answer(nextAim(moves, lines, tactic, told), false);
 }
 
 const doors = (v) => v.door.map(squareName).join("と");
 export const askJudge = (v) => ({ marks: paint(v.door, "dest"),
   text: `見分けどきです。${v.file}の攻めを、続けますか？\n入口の${doors(v)}へ来られる駒を、両方数えます。\nあなたのほうが多ければ、続けます。\n同じか少なければ、変えます。` });
-export const tellJudge = (v) => ({ marks: { ...paint(v.door, "dest"), ...paint(v.mine, "asked"), ...paint(v.foe, "missed") },
-  text: `あなたの青が${v.mine.length}枚、相手の赤が${v.foe.length}枚です。\n${v.stuck ? "銀は、1五も3五も、行くと取られるので数えません。\n" : ""}${
-    v.go ? (v.more ? "あなたのほうが多いので、取り合いで勝てます。\nだから、続けます。" : "数では足りません。でも読むと、攻めが通ります。\nだから、続けます。")
-      : v.more ? "数は足りています。でも、今すぐ攻めると損をします。\nだから、先に別のことをします。" : `進んでも取り返されて、${v.file}には入れません。\nだから、攻め方を変えます。`}` });
+// was は、この対局で前に見分けたときの答え。答えが変わったら、盤の何が変わったからかを先に言う
+function changed(v, was) {
+  if (!was || was.go === v.go) return "";
+  const say = (who, a, b) => `前とちがい、${who}が、${a}枚から${b}枚に${b > a ? "増えました" : "減りました"}。\n`;
+  const foe = v.foe.length - was.foe.length, mine = v.mine.length - was.mine.length;
+  if (v.go ? foe < 0 : foe > 0) return say("相手の守り", was.foe.length, v.foe.length);
+  return mine === 0 ? "" : say("あなたの駒", was.mine.length, v.mine.length);
+}
+export const tellJudge = (v, was = null) => ({ marks: { ...paint(v.door, "dest"), ...paint(v.mine, "asked"), ...paint(v.foe, "missed") },
+  text: `${changed(v, was)}あなたの青が${v.mine.length}枚、相手の赤が${v.foe.length}枚です。\n${v.stuck ? "銀は、1五も3五も、行くと取られるので数えません。\n" : ""}${
+    v.go ? "あなたのほうが多いので、取り合いで勝てます。\nだから、続けます。"
+      : `今${v.file}へ進んでも、取り返されます。\nだから先に、ほかの目標へ変えます。`}` });
+export const tellOnce = (v) => ({ ...tellJudge(v),
+  text: `あなたの青が${v.mine.length}枚、相手の赤が${v.foe.length}枚です。数は足りません。\nでも今は、ほかの手だと、もっと悪くなります。\nだから、この1手だけ、${v.file}へ進みます。\n次の番に、また数えます。` });
+// 攻めの途中で、先にすることがあるとき。moves は今の盤まで
+export function tellWait(v, moves, aim) {
+  const pos = positionFrom(moves), tried = v.tried;
+  return `${v.file}の攻めは、やめません。${tried ? `でも、今すぐ${moveName(pos, tried.move)}と攻めると、${moveName(after(pos, tried.move), tried.reply)}で悪くなります。` : "でも、今すぐは攻めません。"}\n先にすること：${aim.name}`;
+}
 
 // ---- 目標 ----
 
