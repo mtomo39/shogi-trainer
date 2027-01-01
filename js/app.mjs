@@ -17,7 +17,7 @@ import { createSave } from "./save-view.mjs";
 import { TSUME_LEVELS } from "./tsume.mjs";
 import { createThreat } from "./threat-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
-import { AIMS, askJudge, gradeAim, judgeAttack, nextAim, serves, tacticOn, tellJudge } from "./goal.mjs";
+import { AIMS, askJudge, gradeAim, planTurn, serves, tacticOn, tellJudge, tellOnce, tellWait } from "./goal.mjs";
 import { makeHint, sideText } from "./hint.mjs";
 import { createHistory } from "./history-view.mjs";
 import { checkers, ESCAPES, kingUsi, safe, WAYS, wayOf } from "./escape.mjs";
@@ -676,8 +676,7 @@ function game(asked = 0, first = null) {
       const search = (...args) => { if (isLeft()) throw new Left(); return engine.search(...args); };
       told = { n, tactic: now, ...await guide(now, moves, lines, { search }) };
     }
-    const verdict = now ? judgeAttack(now, pos, told, lines) : null, stop = verdict?.ask && !verdict.go && told.goal !== "file3";
-    return { aim: nextAim(moves, lines, stop ? null : now, told), verdict, tactic: now };
+    return { ...planTurn(moves, lines, now, told), tactic: now };
   }
   const judgeKey = (v) => `${current.id} ${v.file} ${v.go}`;
 
@@ -734,10 +733,15 @@ function game(asked = 0, first = null) {
       if (!save()) return;
       put(`ヒント ${i + 1} / ${steps.length}　${last ? "レベルに数えません" : side}`, steps[i], !last && btn(i === 0 ? "そのための\n一手は？" : "指す手を\n見る", () => step(i + 1)));
     };
-    if (!verdict?.ask || aim.urgent || judgedAt[current.id] === judgeKey(verdict)) return step(0);
+    const was = judgedAt[current.id], next = btn("次の目標\nを見る", () => step(0));
+    if (verdict) judgedAt = { [current.id]: { ...was, push: verdict.push } };
+    // 前の番に攻める手をすすめて、今はすすめないとき。だまって目標を変えない
+    if (verdict?.wait && was?.push) return put("先に、することがあります", { text: tellWait(verdict, moves, aim), marks: {} }, next);
+    if (verdict?.once) return put("この1手だけ、進みます", tellOnce(verdict), next);
+    if (!verdict?.ask || (was?.key === judgeKey(verdict) && (verdict.push || !was.push))) return step(0);
     // 続けるか変えるかを、先に自分で見分けてもらう
-    const told2 = (sub) => { judgedAt = { [current.id]: judgeKey(verdict) }; put(sub, tellJudge(verdict), btn("次の目標\nを見る", () => step(0))); };
-    if (!verdict.quiz) return told2("続けるか、変えるか");
+    const told2 = (sub) => { judgedAt = { [current.id]: { key: judgeKey(verdict), verdict, push: verdict.push } }; put(sub, tellJudge(verdict, was?.verdict), next); };
+    if (was?.key === judgeKey(verdict)) return told2("続けるか、変えるか"); // 一度進んだあと、また足りない。同じ問いは出さずに言う
     const pick = (go) => btn(go ? "続ける" : "変える", () => {
       const right = go === verdict.go;
       note(current, { t: "judge", ply: n, right });
@@ -761,7 +765,7 @@ function game(asked = 0, first = null) {
     if (left() || hinting === current.id) return;
     const { aim, verdict } = plan;
     t.say(`${n + 1}手目・あなたの番`, `${plan.tactic?.goals[aim.goal] && !aim.urgent ? `${COURSES[plan.tactic.id]}の` : ""}次の目標：${aim.name}`);
-    if (verdict?.ask && !aim.urgent && ![judgedAt[current.id], nudged].includes(judgeKey(verdict))) {
+    if (verdict?.ask && ![judgedAt[current.id]?.key, nudged].includes(judgeKey(verdict))) {
       nudged = judgeKey(verdict);
       t.talk(`${verdict.file}の攻めを、続けるか変えるかの、見分けどきです。\n「ヒント」を押すと、いっしょに数えられます。`);
     }
