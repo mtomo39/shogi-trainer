@@ -834,6 +834,23 @@ check("ヒント: 攻めを続けるか変えるかを、駒を数えて見分�
   await button(page, "次の目標\nを見る");
   await see(page, "目標：銀と飛車で2筋を攻める");
   await fits(page);
+  // 青も赤も4枚。数が足りないと教えた番に、4筋へ進む手をすすめない。すすめるときは、1手だけだと断る
+  await seed(page, { ...course({ passed: localDate(-1), stage: 6, day: localDate(-2) }), current: { ...PLAYING, level: 5,
+    moves: "4g4f 7a6b 2h4h 3a3b 6i7h 8b7b 7g7f 1c1d 3i3h 1d1e 3h4g 5c5d 4g5f 6a5b 4f4e 6b5c 7i6h 2c2d 5i6i 5a6b 8h6f 6b5a 3g3f 5b4b".split(" ") } });
+  await button(page, "続きから");
+  await button(page, "ヒント");
+  await page.waitForFunction(() => /見分けどきです|この1手だけ、4筋へ/.test(document.body.innerText), { timeout: 20000 });
+  await fits(page);
+  const asked = /見分けどきです/.test(await words(page));
+  if (asked) {
+    await button(page, "変える");
+    await see(page, "正解です");
+    await fits(page);
+  }
+  await button(page, "次の目標\nを見る");
+  await see(page, "ヒント 1 / 3");
+  if (asked) assert.doesNotMatch(await words(page), /目標：4筋を攻める/);
+  await fits(page);
 });
 check("ヒント: 目標、動かす駒、指す手の順に出て、次の番にも出る。指す手まで見たときだけ、レベルに数えない", async ({ context, url }) => {
   const page = await open(context, url);
