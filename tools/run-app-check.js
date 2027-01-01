@@ -657,6 +657,14 @@ check("振り返り: 前の版の対局でも、自分で受けをためし、�
   await button(page, "次へ");
   await button(page, "理由を\n見る");
   await see(page, "これが、3手目の、あなたの手です。");
+  await toEnd(page);
+  await button(page, "前の盤から\n指し直す");
+  await see(page, "悪かった手の、前の盤です。"); // 押した印が、文の代わりに出ない
+  await button(page, "もどる");
+  await screen(page, "result");
+  await button(page, "ためしてみる");
+  await button(page, "次へ");
+  await button(page, "理由を\n見る");
   await button(page, "次へ");
   await see(page, "角は、ななめに、何マスでも進めます。");
   assert.deepEqual([await list(page, ".missed"), await list(page, ".pick")], [["2b"], ["4d"]]);
@@ -1069,11 +1077,12 @@ check("ドリル: 不正解、咎め方、解き直し", async ({ context, url }
   await fits(page);
   let [d] = (await saved(page)).drills;
   assert.deepEqual([d.stage, d.due], [1, localDate(1)]);
-  await toEnd(page);
-  await see(page, "次は、ここを見ましょう");
+  await fits(page);
+  await button(page, "次へ"); // 相手の手だけを見せて、自分の手は自分で選ぶ
+  await see(page, "もしこうなったら、あなたはどうしますか？", 10000);
   await fits(page);
   await shoot(page, "drill1");
-  await button(page, "もう一度指す");
+  await button(page, "前の盤から\n指し直す"); // 問題の盤へ戻る
   await see(page, "ここで指す手は？");
   await see(page, "次は、ここを見ましょう"); // 解き直しの間も出しておく
   assert.equal(await page.$eval(sq("8h"), (e) => e.textContent), "角");
@@ -1097,8 +1106,11 @@ check("ドリル: 最初から正解、答えを見る", async ({ context, url }
   await button(page, "次の問題");
   await play(page, "8h", "4d");
   await see(page, "不正解", 10000);
+  await button(page, "次へ");
+  await see(page, "もしこうなったら、あなたはどうしますか？", 10000);
+  await button(page, "理由を\n見る");
   await toEnd(page);
-  await button(page, "もう一度指す");
+  await button(page, "前の盤から\n指し直す");
   await button(page, "答えを見る");
   await see(page, "答えは", 10000);
   await button(page, "おわり");
