@@ -1,4 +1,4 @@
-// 受け方、中盤、終盤、5手詰の練習の1回分を記録し、何回かを通して、どこでまちがえやすいかを数える
+// 受け方、中盤、終盤、5手詰、成り駒将棋の1回分を記録し、何回かを通して、どこでまちがえやすいかを数える
 import { HABIT_RUNS } from "./config.mjs";
 
 // keep は記録に入れる（同じ id なら上書きする）。1問ごとに入れるので、途中でやめても、そこまでが残る。
@@ -37,6 +37,7 @@ const STEPS = {
 };
 const PLANS = { mate: "相手の玉が詰むのに、ほかのことを選んだ", guard: "自分の玉が危ないのに、受けなかった", attack: "余裕があるのに、攻めなかった" };
 const PLIES = { 0: "1手目の王手をまちがえた", 2: "3手目の王手をまちがえた", 4: "最後の王手をまちがえた" };
+const NARI = { safe: "取られない所で、相手に成られた", ignored: "相手の成り駒を、すぐに取らなかった", mate: "玉を詰まされた" };
 const pick = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 const SAY = {
   save: ({ saves, way }) => (saves === false ? "ねらわれた駒を、助けていなかった" : saves === true ? (way ? `${way}手を選んだが、もっと良い助け方があった` : "駒は助かるが、もっと良い手があった") : undefined),
@@ -45,6 +46,7 @@ const SAY = {
   middle: ({ step }) => pick(STEPS.middle, step),
   race: ({ step, plan }) => (step === "plan" ? pick(PLANS, plan) : pick(STEPS.race, step)),
   tsume: ({ ply }) => pick(PLIES, ply),
+  nari: ({ kind }) => pick(NARI, kind),
 };
 export const ROUNDS = Object.keys(SAY);
 
