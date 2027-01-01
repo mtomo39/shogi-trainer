@@ -119,3 +119,9 @@ test("右四間の続きは、右四間の盤から始まり、段階も言葉�
   assert.match(opening(1, "migi")[0], /^右四間飛車が成功した盤/);
   assert.match(verdict("mate", 1, 2, "migi").text, /右四間飛車の成功を/);
 });
+
+test("当てはまるものがない番で手を言わないときは、どれでもよいとは言わず、相手が何をできるかを考えさせる", () => {
+  const { why } = tellFollow(positionFrom([]), "other");
+  assert.doesNotMatch(why, /どれでも/);
+  assert.match(why, /相手が何をできるか/);
+});
