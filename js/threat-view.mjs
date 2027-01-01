@@ -1,7 +1,8 @@
-// 詰めろに気づく練習の画面。見分けて、相手の最初の王手をさがし、受ける。記録には残さない。ui は app.mjs の部品
+// 詰めろに気づく練習の画面。見分けて、相手の最初の王手をさがし、受ける。ui は app.mjs の部品
 import { REPLY_NODES } from "./config.mjs";
 import { kingUsi } from "./escape.mjs";
 import { whyBad } from "./reply.mjs";
+import { createRound } from "./round.mjs";
 import { mateIn3, passed, positionFrom } from "./rules.mjs";
 import { describe } from "./teach.mjs";
 import { foresee, makeThreats, nearest } from "./threat.mjs";
@@ -28,8 +29,8 @@ export function askNext(t, btn, { pos, lastMove, line, text }, done) {
 }
 
 // 詰めろを受ける手を1手指させ、エンジンで確かめる。clean は、ここまで間違えていないか。
-// done には1回でできたかを渡し、最後に出すボタンを受け取る。save がなければ、答えもエンジンで調べる
-export function askDefence(ui, t, { moves, save }, clean, done) {
+// done からは、最後に出すボタンを受け取る。onMiss には、詰まされる受けを渡す。save がなければ、答えもエンジンで調べる
+export function askDefence(ui, t, { moves, save }, clean, done, onMiss) {
   const { btn, engine, playSteps } = ui, pos = positionFrom(moves);
   const view = (at, more = {}) => t.show({ pos: at, canMove: false, assist: NO_ASSIST, ...more });
   const search = async (at) => (await engine.search(at, { nodes: REPLY_NODES })).lines[0];
@@ -50,6 +51,7 @@ export function askDefence(ui, t, { moves, save }, clean, done) {
     const { score, pv } = found;
     if (!("mate" in score && score.win)) return end(usi, "受けられました");
     clean = false;
+    onMiss(usi);
     playSteps(t, moves, { title: `まだ、${score.mate}手で詰まされます`, steps: [{ moves: [...moves, usi], text: `${describe(pos, usi)}\nでも、相手の攻めは止まっていません。` }, ...whyBad(moves, usi, { kind: "mated", line: pv.slice(0, score.mate) })] }, null,
       [btn("もう一度考える", defend, "main")]);
   }
@@ -64,7 +66,7 @@ export function askDefence(ui, t, { moves, save }, clean, done) {
     t.say(title, "すぐの詰みは、見つかりません");
     t.talk(`${describe(pos, usi)}\nエンジンで調べて、この手のあとに詰みは見つかりませんでした。\n駒の損までは調べていません。`);
     view(positionFrom([...moves, usi]), { lastMove: usi });
-    t.buttons(...done(clean));
+    t.buttons(...done());
   }
   defend();
 }
@@ -73,16 +75,17 @@ export function createThreat(ui) {
   const { btn, home, table } = ui;
 
   function begin() {
-    const list = makeThreats(ui.state().games), startedAt = new Date().toISOString();
-    let right = 0;
+    const list = makeThreats(ui.state().games), round = createRound("threat", ui.keepQuiz);
 
     function pose(index) {
       const { moves, line, save, own } = list[index], pos = positionFrom(moves), t = table("quiz", home);
       const king = { [kingUsi(pos)]: "missed" };
-      let missed = 0;
+      let clean = true;
+      const miss = (detail) => { clean = false; round.miss(detail); };
+      round.pose({ moves });
       t.side.textContent = `${index + 1} / ${list.length}`;
       const next = btn(index < list.length - 1 ? "次の盤へ" : "おわり", () => (index < list.length - 1 ? pose(index + 1)
-        : ui.quizDone({ startedAt, topic: "threat", count: list.length, right }, home, [btn("もう一度", begin)], { kept: false })), "main");
+        : ui.quizDone(round.result(), home, [btn("もう一度", begin)])), "main");
       const view = (at, more = {}) => t.show({ pos: at, canMove: false, assist: NO_ASSIST, ...more });
 
       function ask() {
@@ -92,13 +95,13 @@ export function createThreat(ui) {
         t.buttons(btn("詰まされる", () => judge(true)), btn("まだ大丈夫", () => judge(false)));
       }
       function judge(picked) {
-        if (picked !== (line !== null)) missed++;
-        if (line) return askNext(t, btn, { pos: passed(pos), line, text: picked ? "合っています。詰めろです。" : "いいえ、詰まされます。詰めろです。" }, (seen) => { if (!seen && picked) missed++; look(0); });
+        if (picked !== (line !== null)) miss({ step: "judge", picked });
+        if (line) return askNext(t, btn, { pos: passed(pos), line, text: picked ? "合っています。詰めろです。" : "いいえ、詰まされます。詰めろです。" }, (seen) => { if (!seen) miss({ step: "see" }); look(0); });
         const seen = nearest(pos);
         t.say("まだ大丈夫です", picked ? "ここを見ます" : "合っています");
         t.talk(seen.text);
         view(seen.pos, { lastMove: seen.usi ?? undefined, arrow: true, marks: king });
-        if (missed === 0) right++;
+        round.solved();
         t.buttons(next);
       }
       function look(i) {
@@ -106,7 +109,7 @@ export function createThreat(ui) {
         t.say("相手が続けて指すと", `${i + 1} / ${steps.length}手目`);
         t.talk(text);
         view(at, { lastMove: usi, arrow: true });
-        t.buttons(i < steps.length - 1 ? btn("次へ", () => look(i + 1), "main") : btn("受ける手を考える", () => askDefence(ui, t, { moves, save }, missed === 0, (clean) => { if (clean) right++; return [next]; }), "main"));
+        t.buttons(i < steps.length - 1 ? btn("次へ", () => look(i + 1), "main") : btn("受ける手を考える", () => askDefence(ui, t, { moves, save }, clean, () => { round.solved(); return [next]; }, (usi) => miss({ step: "defend", usi })), "main"));
       }
       ask();
     }

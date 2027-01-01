@@ -1,6 +1,7 @@
-// 駒の助け方を選ぶ練習の画面。選んだ手のあと、相手の次の手を自分でさがし、理由を盤で見る。記録には残さない。ui は app.mjs の部品
+// 駒の助け方を選ぶ練習の画面。選んだ手のあと、相手の次の手を自分でさがし、理由を盤で見る。ui は app.mjs の部品
 import { LOSS_MIN, LOSS_PLIES, REPLY_MATE, SAVE_COUNT, SAVE_GAMES, SAVE_LINES, SAVE_NODES } from "./config.mjs";
 import { whyBad } from "./reply.mjs";
+import { createRound } from "./round.mjs";
 import { exchange, playable, positionFrom } from "./rules.mjs";
 import { SAVES } from "./save-boards.mjs";
 import { gradeSave, rescued, target, unpack, verdict, way } from "./save.mjs";
@@ -13,12 +14,12 @@ export function createSave(ui) {
   const { h, btn, engine, home, table, playSteps } = ui;
 
   function begin() {
-    const startedAt = new Date().toISOString(), rest = [...SAVES], misses = [];
-    let posed = 0, right = 0;
+    const round = createRound("save", ui.keepQuiz), rest = [...SAVES], misses = [];
+    let posed = 0;
 
     function over() {
       const detail = h("div", { className: "card" }, h("b", {}, "先生の見立て"), ...verdict(misses).map((s) => h("p", {}, s)));
-      ui.quizDone({ startedAt, topic: "save", count: posed, right }, home, [btn("もう一度", begin)], { detail, kept: false });
+      ui.quizDone(round.result(), home, [btn("もう一度", begin)], { detail });
     }
 
     // 自分の対局で、駒が取られそうな盤で悪手を指した所。良い手はその場で調べ、はっきりしない盤は使わない
@@ -53,6 +54,7 @@ export function createSave(ui) {
       const pos = positionFrom(moves), name = NAMES[pos.board.at(Square.newByUSI(square)).type];
       const foes = pos.listAttackers(Square.newByUSI(square)).filter((s) => pos.board.at(s).color !== pos.color).map((s) => s.usi);
       let missed = 0;
+      round.pose({ moves });
       t.side.textContent = `${posed} / ${SAVE_COUNT}`;
       const go = btn("次の盤へ", next, "main"), last = btn("おわり", next, "main"), forward = () => (posed < SAVE_COUNT ? go : last);
       const answerButton = () => btn("答えを見る", () => good(ok[0], "良い手の1つです"));
@@ -65,10 +67,7 @@ export function createSave(ui) {
       }
 
       async function answer(usi) {
-        if (ok.includes(usi)) {
-          if (missed === 0) right++;
-          return good(usi, "良い手です");
-        }
+        if (ok.includes(usi)) return good(usi, "良い手です");
         const after = [...moves, usi];
         let found = usi === trap ? { line } : null;
         if (!found) {
@@ -85,7 +84,7 @@ export function createSave(ui) {
           if (!ui.isCurrent(t.id)) return;
         }
         const kind = found.mate ? "mated" : exchange(moves, [usi, ...found.line], 1 + LOSS_PLIES).loss >= LOSS_MIN ? "material" : null;
-        const saves = rescued(pos, usi, square), miss = { way: way(pos, usi, square), saves, seen: null }; // seen は、相手の次の手を訊かなければ null
+        const saves = rescued(pos, usi, square), miss = round.miss({ usi, kind, way: way(pos, usi, square), saves, seen: null }); // seen は、相手の次の手を訊かなければ null
         missed++;
         misses.push(miss);
         const retry = [answerButton(), btn("もう一度考える", ask, "main")];
@@ -108,6 +107,7 @@ export function createSave(ui) {
       }
 
       function good(usi, title) {
+        round.solved();
         const name = way(pos, usi, square);
         t.say(title, name ? `${name}手` : "大きく悪くならない手です");
         t.talk(`${describe(pos, usi)}\n${mine ? "前にこの盤で指した手と、くらべてみましょう。" : "引っかかりやすい手と、くらべてみましょう。"}`);

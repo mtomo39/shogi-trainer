@@ -14,6 +14,7 @@ import { createRace } from "./race-view.mjs";
 import { createTsume } from "./tsume-view.mjs";
 import { createReply } from "./reply-view.mjs";
 import { createSave } from "./save-view.mjs";
+import { TSUME_LEVELS } from "./tsume.mjs";
 import { createThreat } from "./threat-view.mjs";
 import { habits, stopTrend } from "./habits.mjs";
 import { AIMS, askJudge, gradeAim, judgeAttack, nextAim, serves, tacticOn, tellJudge } from "./goal.mjs";
@@ -27,6 +28,7 @@ import { MIGI } from "./migi.mjs";
 import { chooseMove } from "./opponent.mjs";
 import { gameEnd, legalMoves, passed, playable, positionFrom, takeable } from "./rules.mjs";
 import { toCp } from "./score.mjs";
+import { ROUNDS, trendText } from "./round.mjs";
 import { createShare } from "./share.mjs";
 import { note, undone } from "./log.mjs";
 import { explainStuck, noteSlip } from "./stuck.mjs";
@@ -36,7 +38,7 @@ import { createPractice, moveHint, moveMarks } from "./tactic-view.mjs";
 import { needsExport, newId, parseImport, Store } from "./store.mjs";
 import { describe, explain, hint, NAMES } from "./teach.mjs";
 import { causeName, check, conclude, hasReach, tally } from "./tutor.mjs";
-import { changes, nextUp, settle, understand } from "./understand.mjs";
+import { changes, nextUp, settle, tsumeStep, understand } from "./understand.mjs";
 import { createWhatIf } from "./whatif-view.mjs";
 import { versionLine, VERSIONS } from "./versions.mjs";
 
@@ -161,6 +163,8 @@ const playButton = () => (store.state.current ? btn("続きから", () => game()
 function evidence({ id, status, scene, ok, count, quizzed, often }) {
   if (Object.hasOwn(COURSES, id)) return status === "back" ? "合格のあとの確認で、失敗しました。" : "まだ合格していません。";
   if (id === FOLLOW) return `${FOLLOW_LAST}段階のうち、今は段階${follow.stage()}です。`;
+  if (id === "tsume") return `${Object.keys(TSUME_LEVELS).length}つのむずかしさのうち、次は「${TSUME_LEVELS[tsumeStep(store.state.quizzes)]}」です。${trendText(store.state.quizzes, id)}`;
+  if (ROUNDS.includes(id)) return trendText(store.state.quizzes, id);
   if (often) return `最近の${LEVEL_GAMES}局のうち、${BACK_FAILS}局以上で見落としました。`;
   if (id === "king" || id === SWITCH) return `問題${count}問のうち、${ok}問できました。`;
   return quizzed ? `対局の場面と問題を合わせて${count}回のうち、${ok}回できました。` : `${scene}が${count}回あり、${ok}回できました。`;
@@ -270,7 +274,7 @@ function nextCard() {
   const x = nextUp(store.state, today());
   const card = (name, text, button) => h("div", { className: "card" }, h("b", {}, "次はこれ"), h("p", {}, h("strong", {}, name)), h("p", {}, text), button);
   if (!x) return card("1局指す", "指した手から、次に練習することを決めます。", playButton());
-  const start = { [SWITCH]: beyond.quiz, [FOLLOW]: beyond.follow, ...Object.fromEntries(TACTICS.map(({ id }, i) => [id, { about: "1手目から練習します。", begin: lessons[i].begin }])) }[x.id];
+  const start = { ...rounds, [SWITCH]: beyond.quiz, [FOLLOW]: beyond.follow, ...Object.fromEntries(TACTICS.map(({ id }, i) => [id, { about: "1手目から練習します。", begin: lessons[i].begin }])) }[x.id];
   if (start) return card(x.name, x.status === "unsure" ? start.about : evidence(x), btn("はじめる", start.begin, "main"));
   if (x.status !== "unsure") return card(x.name, evidence(x), btn("直し方を見る", () => coach(x.id), "main"));
   return makeQuiz(x.concepts[0], store.state.games, 1).length > 0
@@ -399,15 +403,24 @@ function runQuiz(make, topic, kept) {
   ask(0);
 }
 
+// 練習の1回を記録に入れる。1問ごとに呼ばれ、同じ回は上書きする
+function keepQuiz(quiz) {
+  const list = store.state.quizzes, i = list.findIndex((q) => q.id === quiz.id);
+  if (i < 0) list.push(quiz);
+  else list[i] = quiz;
+  return save();
+}
+
 // 問題の終わり。結果を残し、判定がどう変わったかと、次にやることを出す。back は証拠の手から戻る先、kept が false なら残さない
 function quizDone(quiz, back, rest, { detail = null, kept = true } = {}) {
-  const before = understand(store.state);
+  const { quizzes } = store.state, before = understand({ ...store.state, quizzes: quizzes.filter((q) => q.id !== quiz.id) });
   if (kept) {
-    store.state.quizzes.push({ id: newId(), ...quiz });
-    if (!save()) return;
+    if (!keepQuiz({ id: newId(), ...quiz })) return;
     share.run();
   }
-  show("coach", head(`${quiz.count}問のうち、${quiz.right}問を1回で正解`), detail, youCard(back, before), nextCard(), ...rest);
+  const past = ROUNDS.includes(quiz.topic) && quizzes.filter((q) => q.topic === quiz.topic).length > 1 ? trendText(quizzes, quiz.topic) : "";
+  show("coach", head(`${quiz.count}問のうち、${quiz.right}問を1回で正解`), detail,
+    past ? h("div", { className: "card" }, h("b", {}, "前の回と合わせると"), ...past.split("\n").map((s) => h("p", {}, s))) : null, youCard(back, before), nextCard(), ...rest);
 }
 
 // ---- ホーム ----
@@ -1045,7 +1058,7 @@ function problem(queue, index) {
 // ---- 戦法の練習 ----
 
 const practiceUi = { h, btn, head, show, table, playSteps, poseQuiz, showAnswer, save, home, engine, today, continueGame,
-  state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves, id) => (id === "migi" ? migiFollow : follow).from(moves) };
+  keepQuiz, state: () => store.state, isCurrent: (id) => id === visit, share: () => share.run(), quizDone, follow: (moves, id) => (id === "migi" ? migiFollow : follow).from(moves) };
 const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
 const migiFollow = createFollow(practiceUi, "migi");
@@ -1056,6 +1069,15 @@ const race = createRace(practiceUi);
 const tsume = createTsume(practiceUi);
 const reply = createReply(practiceUi, () => tryEscape());
 const rescue = createSave(practiceUi);
+// 「次はこれ」から始める練習。鍵は understand.mjs の TOPICS の id
+const rounds = {
+  save: { about: "取られそうな駒を、どう助けるか。5問で選びます。", begin: rescue.begin },
+  threat: { about: "放っておくと詰まされる盤かを見分けて、受けます。5問です。", begin: threat.begin },
+  reply: { about: "王手の受けを、何通りかの中から選びます。5問です。", begin: reply.begin },
+  middle: { about: "あなたの対局の盤で、有利か不利か、何をするかを考えます。", begin: middle.begin },
+  race: { about: "詰ます、受ける、攻めるのどれかを、5問で決めます。", begin: race.begin },
+  tsume: { about: "あなたの3回の王手で詰ませる問題を、5問解きます。", begin: tsume.choose },
+};
 
 // 右四間飛車を覚えたあとの1つ
 const migiBeyond = {

@@ -1,7 +1,8 @@
-// 終盤の速さくらべの画面。先に詰むのはどちらかで、することを選び、盤で指す。記録には残さない。ui は app.mjs の部品
+// 終盤の速さくらべの画面。先に詰むのはどちらかで、することを選び、盤で指す。ui は app.mjs の部品
 import { reviewMove } from "./analyze.mjs";
 import { kingUsi } from "./escape.mjs";
 import { compare, makeRaces, PLANS, raceVerdict, threatens, winsBy } from "./race.mjs";
+import { createRound } from "./round.mjs";
 import { legalMoves, mateIn1, passed, positionFrom } from "./rules.mjs";
 import { describe, explain } from "./teach.mjs";
 import { askDefence, askNext } from "./threat-view.mjs";
@@ -13,22 +14,23 @@ export function createRace(ui) {
   const { h, btn, engine, home, table, playSteps } = ui;
 
   function begin() {
-    const list = makeRaces(ui.state().games), startedAt = new Date().toISOString(), wrong = [];
-    let right = 0;
+    const list = makeRaces(ui.state().games), round = createRound("race", ui.keepQuiz), wrong = [];
 
     function over() {
       const detail = h("div", { className: "card" }, h("b", {}, "先生の見立て"), ...raceVerdict(wrong).map((s) => h("p", {}, s)));
-      ui.quizDone({ startedAt, topic: "race", count: list.length, right }, home, [btn("もう一度", begin)], { detail, kept: false });
+      ui.quizDone(round.result(), home, [btn("もう一度", begin)], { detail });
     }
 
     function pose(index) {
       const { moves, plan, save, move: best, own } = list[index], pos = positionFrom(moves), t = table("quiz", home);
       const { win, danger } = compare(pos), kings = { [kingUsi(pos)]: "missed", [kingUsi(passed(pos))]: "asked" };
       let clean = true;
+      const miss = (detail) => { clean = false; round.miss(detail); };
+      round.pose({ moves });
       t.side.textContent = `${index + 1} / ${list.length}`;
       const next = index < list.length - 1 ? btn("次の盤へ", () => pose(index + 1), "main") : btn("おわり", over, "main");
       const view = (at, more = {}) => t.show({ pos: at, canMove: false, assist: NO_ASSIST, ...more });
-      const finish = () => { if (clean) right++; return [next]; };
+      const finish = () => { round.solved(); return [next]; };
       const tell = (title, sub, text, button) => { t.say(title, sub); t.talk(text); t.buttons(button); };
 
       function ask() {
@@ -39,13 +41,13 @@ export function createRace(ui) {
       }
       function judge(picked) {
         const hit = picked === plan;
-        if (!hit) { clean = false; wrong.push({ plan, picked }); }
+        if (!hit) { miss({ step: "plan", plan, picked }); wrong.push({ plan, picked }); }
         const title = hit ? "合っています" : `ここは「${PLANS[plan]}」です`;
         if (plan === "mate") {
           return tell(title, "相手の玉が先に詰みます", `相手の玉は、今から${win.length}手で詰みます。\n${danger ? "あなたの玉も詰めろです。でも、先に詰ませば、あなたの勝ちです。" : "あなたの玉は、まだ大丈夫です。先に詰ませば勝ちです。"}`, btn("詰ます手を考える", mate, "main"));
         }
         if (plan === "guard") {
-          const defend = () => askDefence(ui, t, { moves, save }, clean, (ok) => { clean = ok; return finish(); });
+          const defend = () => askDefence(ui, t, { moves, save }, clean, finish, (usi) => miss({ step: "guard", usi }));
           if (!hit) return askNext(t, btn, { pos: passed(pos), line: danger, text: "相手の玉は、3手では詰みません。その間に、あなたが詰まされます。" }, defend);
           return tell(title, "あなたの玉が先に詰みます", "相手の玉は、3手では詰みません。\nあなたの玉は、放っておくと詰まされます。\nだから、今は受ける番です。", btn("受ける手を考える", defend, "main"));
         }
@@ -65,7 +67,7 @@ export function createRace(ui) {
         t.ask((usi) => {
           const line = [...moves, usi], at = positionFrom(line);
           if (!winsBy(pos, usi)) {
-            clean = false;
+            miss({ step: "mate", usi });
             view(at, { lastMove: usi });
             return tell("その手では、詰みません", "3手以内では詰みません", `${describe(pos, usi)}\n${at.checked ? "王手ですが、相手に助かる受けがあります。" : "王手ではないので、相手は自由に指せます。"}`, btn("もう一度考える", mate, "main"));
           }
@@ -82,7 +84,7 @@ export function createRace(ui) {
         t.ask((usi) => {
           const end = positionFrom([...line, usi]);
           if (end.checked && legalMoves(end).length === 0 && !usi.startsWith("P*")) return won([...line, usi]);
-          clean = false;
+          miss({ step: "mate", moves: line, usi });
           view(end, { lastMove: usi });
           tell("まだ、詰んでいません", "相手に、指せる手があります", describe(at, usi) + (end.checked ? `\nこのあと、${describe(end, legalMoves(end)[0], false)}` : "\n王手ではないので、相手は自由に指せます。"), btn("もう一度考える", () => last(line), "main"));
         }, !clean && btn("答えを見る", () => won([...line, mateIn1(at)])));
@@ -114,7 +116,7 @@ export function createRace(ui) {
         let found;
         try { found = await reviewMove([...moves, usi], engine); } catch { if (ui.isCurrent(t.id)) t.engineFailed(() => tryAttack(usi)); return; }
         if (!ui.isCurrent(t.id)) return;
-        if (found.bad) { clean = false; return playSteps(t, moves, explain(moves, { ...found, best: [] }), null, [btn("もう一度考える", attack, "main")]); }
+        if (found.bad) { miss({ step: "attack", usi }); return playSteps(t, moves, explain(moves, { ...found, best: [] }), null, [btn("もう一度考える", attack, "main")]); }
         if (threatens(pos, usi)) return pressed(usi, "いい攻めです");
         t.say("悪くない手です", "まだ、詰めろではありません");
         t.talk(`${describe(pos, usi)}\n損はありません。ただ、相手には、まだ余裕があります。`);
