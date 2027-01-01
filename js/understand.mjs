@@ -23,6 +23,7 @@ export const TOPICS = [
   { id: "middle", name: "中盤で、することを決める", after: "bogin" },
   { id: "race", name: "どちらの玉が先に詰むかをくらべる", after: "bogin" },
   { id: "tsume", name: "やさしい5手詰を解く", after: "bogin" },
+  { id: "nari", name: "取られない成り駒を作る", after: "bogin" },
   { id: "castle", name: "玉を安全な所へ動かす", scene: "40手より長い対局", concepts: ["castle"] },
   { id: "migi", name: "右四間飛車を決める" },
 ];
