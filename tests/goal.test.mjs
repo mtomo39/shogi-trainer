@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BOGIN } from "../js/bogin.mjs";
-import { AIMS, askJudge, castle, gradeAim, judgeAttack, lane, nextAim, planTurn, serves, tacticOn, tellJudge, tellOnce, tellWait } from "../js/goal.mjs";
+import { AIMS, askJudge, castle, gradeAim, judgeAttack, lane, nextAim, serves, tacticOn, tellJudge } from "../js/goal.mjs";
 import { MIGI } from "../js/migi.mjs";
 import { legalMoves, positionFrom } from "../js/rules.mjs";
 import { SHAPES } from "../js/switch.mjs";
@@ -24,58 +24,27 @@ test("右四間は、4六の歩と、そのうしろの飛車も数える", () =
   assert.deepEqual(lane(MIGI, pos).foe.sort(), ["3b", "4c"]);
 });
 test("多ければ続ける、多くなければ変える", () => {
-  const go = judgeAttack(BOGIN, positionFrom(WEAK));
-  assert.deepEqual([go.ask, go.go], [true, true]);
+  const go = judgeAttack(BOGIN, positionFrom(WEAK), { goal: "file2", move: "2f1e" }, [line("2f1e", 280)]);
+  assert.deepEqual([go.ask, go.go, go.quiz], [true, true, true]);
   assert.match(tellJudge(go).text, /青が3枚、相手の赤が2枚.*だから、続けます/s);
-  const stop = judgeAttack(BOGIN, positionFrom(FIRM));
-  assert.deepEqual([stop.ask, stop.go], [true, false]);
-  assert.match(tellJudge(stop).text, /先に、ほかの目標へ変えます/);
-  for (const v of [go, stop]) for (const { text } of [askJudge(v), tellJudge(v)]) assert.ok(rows(text) <= 5, text);
+  const stop = judgeAttack(BOGIN, positionFrom(FIRM), { goal: "file3", move: "3g3f" }, [line("3g3f", -80)]);
+  assert.deepEqual([stop.ask, stop.go, stop.quiz], [true, false, true]);
+  assert.match(tellJudge(stop).text, /だから、攻め方を変えます/);
+  for (const v of [go, stop]) for (const { text } of [askJudge(v), tellJudge(v)]) assert.ok(rows(text) <= 4, text);
 });
-// ヒントどおりに4四歩と進めたら、次の番に「4筋には入れません」と言った盤
-const PUSH = split("4g4f 7a6b 2h4h 3a3b 6i7h 8b7b 7g7f 1c1d 3i3h 1d1e 3h4g 5c5d 4g5f 6a5b 4f4e 6b5c 7i6h 2c2d 5i6i 5a6b 8h6f 6b5a 3g3f 5b4b");
-test("数が足りないときは、続けると言わず、その筋へ進む手もすすめない", () => {
-  const lines = [line("4e4d", 318), line("6i7i", 260), line("3f3e", 250)], told = { goal: "attack", move: "4e4d" };
-  const { aim, verdict } = planTurn(PUSH, lines, MIGI, told);
-  assert.deepEqual([verdict.ask, verdict.go], [true, false]);
-  assert.notEqual(aim.move, "4e4d");
-});
-test("足りなくても、その筋へ進む手だけが良いときは、この1手だけだと、先に言う", () => {
-  const { aim, verdict } = planTurn(PUSH, [line("4e4d", 318), line("6i7i", 0)], MIGI, { goal: "attack", move: "4e4d" });
-  assert.deepEqual([aim.move, verdict.ask, verdict.once], ["4e4d", false, true]);
-  assert.match(tellOnce(verdict).text, /4枚.*4枚.*この1手だけ.*次の番に、また数えます/s);
-  assert.ok(rows(tellOnce(verdict).text) <= 5);
-});
-test("攻める手でないものを、攻めると言わない", () => {
-  const { aim, verdict } = planTurn(WEAK, [line("7g7f", 0)], BOGIN, { goal: "defend", move: "7g7f", tried: { move: "6i7h", reply: "1c1d" } });
-  assert.doesNotMatch(tellWait({ ...verdict }, WEAK, aim), /と攻めると/);
-});
-test("数は足りていても、今すぐ攻めると悪くなるときは、変えるとは言わず、先にすることだと言う", () => {
-  const told = { goal: "defend", move: "7g7f", tried: { move: "2f1e", reply: "1c1d" } };
-  const { aim, verdict } = planTurn(WEAK, [line("7g7f", 0), line("2f1e", -400)], BOGIN, told);
-  assert.deepEqual([aim.move, verdict.ask, verdict.go], ["7g7f", false, true]);
-  assert.equal(verdict.wait, true);
-  assert.match(tellWait(verdict, WEAK, aim), /攻めは、やめません.*1五.*1四.*先にすること：/s);
-  assert.ok(rows(tellWait(verdict, WEAK, aim)) <= 4);
-});
-test("前と答えが変わったら、盤の何が変わったからかを言う", () => {
-  const was = judgeAttack(BOGIN, positionFrom(WEAK)), now = judgeAttack(BOGIN, positionFrom(FIRM));
-  assert.match(tellJudge(now, was).text, /相手の守りが、2枚から4枚に増えました/);
-  assert.match(tellJudge(was, now).text, /相手の守りが、4枚から2枚に減りました/);
-  const less = { ...now, mine: now.mine.slice(1), foe: was.foe, go: false };
-  assert.match(tellJudge(less, was).text, /あなたの駒が、3枚から/);
-  for (const v of [[now, was], [was, now], [less, was]]) assert.ok(rows(tellJudge(...v).text) <= 6);
-  assert.equal(tellJudge(now, now).text, tellJudge(now).text);
+test("数の答えと読みが合わないときは、問題にせず、そのとおりに言う", () => {
+  const v = judgeAttack(BOGIN, positionFrom(WEAK), { goal: "defend", move: "7g7f" }, [line("7g7f", 0)]);
+  assert.deepEqual([v.more, v.go, v.quiz], [true, false, false]);
+  assert.match(tellJudge(v).text, /数は足りています。でも、今すぐ攻めると損/);
 });
 test("攻める前は、まだ見分けない", () => {
   const moves = split("2g2f 8c8d 2f2e 4a3b");
-  assert.equal(judgeAttack(BOGIN, positionFrom(moves)).ask, false);
+  assert.equal(judgeAttack(BOGIN, positionFrom(moves), { goal: "gold", move: "6i7h" }, [line("6i7h")]).ask, false);
 });
 test("練習で「変える」と教えた形は、ここでも続けない", () => {
   for (const text of SHAPES.change) {
-    const { aim, verdict } = planTurn(split(text), [line("3g3f")], BOGIN, { goal: "file3", move: "3g3f" });
-    assert.equal(verdict?.ask && verdict.go, false);
-    assert.equal(aim.move, "3g3f");
+    const pos = positionFrom(split(text));
+    assert.equal(judgeAttack(BOGIN, pos, { goal: "file3", move: "3g3f" }, [line("3g3f")])?.go ?? false, false);
   }
 });
 test("今の戦法は、飛車の筋と進めた歩でわかる。駒を得したら終わり", () => {

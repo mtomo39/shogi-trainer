@@ -132,10 +132,9 @@ export async function findStop(moves, reply, engine) {
 // ---- 案内 ----
 
 // 次の目標と、そのために指す手。止める手か、大きく悪くなる手しかなければ「先に守る」に替え、エンジンの最善手を案内する。
-// lines は今の局面（先手番）の候補。tried は、目標の手を見送った理由（その手と、相手の返し）
+// lines は今の局面（先手番）の候補
 export async function guide(tactic, moves, lines, engine) {
   const pos = positionFrom(moves), goal = nextGoal(tactic, pos), legal = legalMoves(pos);
-  let tried = null;
   for (const move of Object.keys(tactic.goals[goal].moves).filter((m) => legal.includes(m))) {
     const next = [...moves, move];
     if (gameEnd(next)?.result === "win") return { goal, move };
@@ -144,7 +143,6 @@ export async function guide(tactic, moves, lines, engine) {
     // 最善手より下がっても、はっきり有利なままなら目標を優先する
     const fine = !drop || (!drop.kind && toCp(flip(reply.score)) >= DROP_MIN);
     if (fine && !await findStop(next, reply, engine)) return { goal, move };
-    if (reply.pv[0]) tried ??= { move, reply: reply.pv[0] };
   }
-  return { goal: "defend", move: lines[0].pv[0], ...(tried && { tried }) };
+  return { goal: "defend", move: lines[0].pv[0] };
 }
