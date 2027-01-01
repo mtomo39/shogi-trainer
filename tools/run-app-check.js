@@ -16,8 +16,9 @@ const check = (name, run) => checks.push({ name, run });
 
 // 公開ページを短い間に何千回も読むと、GitHub Pages がしばらく返事を断る。間をあけ、断られている（429）あいだだけ待つ
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const local = (url) => /^http:\/\/localhost[:/]/.test(url);
 async function breathe(url, gap = 4000, retry = 20000) {
-  if (/^http:\/\/localhost[:/]/.test(url)) return;
+  if (local(url)) return;
   await wait(gap);
   for (let i = 0; i < 20; i++) {
     if ((await fetch(new URL("js/app.mjs", url))).status !== 429) return;
@@ -26,7 +27,7 @@ async function breathe(url, gap = 4000, retry = 20000) {
   }
 }
 
-async function open(context, url) {
+async function open(context, url, prepare) {
   const page = await context.newPage();
   page.problems = [];
   page.refused = new Set();
@@ -34,15 +35,26 @@ async function open(context, url) {
   page.on("pageerror", (e) => page.problems.push(e.message));
   page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) page.problems.push(m.text()); });
   await page.setViewport({ width: 375, height: 553 });
+  await prepare?.(page);
   await page.goto(url);
   await ready(page);
   return page;
 }
 // 初回は Service Worker のために自動で読み直される
-async function ready(page) {
+// 公開ページでは、通信の失敗でアプリの部品を受け取れないことがある。そのときだけ2回まで読み直す
+const LOST = /^Failed to fetch dynamically imported module/;
+async function ready(page, left = local(page.url()) ? 0 : 2) {
   const end = Date.now() + 20000; // パソコンが混んでいると、止まっていなくても7秒近くかかる
   while (Date.now() < end) {
     if (await page.evaluate(() => crossOriginIsolated && !!document.querySelector("#app")?.dataset.screen).catch(() => false)) return;
+    if (page.problems?.some((p) => LOST.test(p))) {
+      if (left === 0) break;
+      console.log(`ファイルを受け取れなかったので、読み直す（あと${left}回）`);
+      page.problems = page.problems.filter((p) => !LOST.test(p));
+      await wait(2000);
+      await page.reload();
+      return ready(page, left - 1);
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   const state = await page.evaluate(() => ({ isolated: crossOriginIsolated, controlled: !!navigator.serviceWorker.controller,
@@ -1290,6 +1302,31 @@ check("起動: 初めて開いたときは、読み直しが終わるまでア�
     proxy.closeAllConnections();
   }
 });
+// 公開の確認が、通信の失敗だけで取り消されることがあった。アプリの故障は、読み直しても見のがさない
+check("道具: 公開ページでファイルを受け取れなかったときだけ、2回まで読み直す", async ({ context, url }) => {
+  const { pathname } = new URL(url);
+  const start = async (host, times) => { // アプリの部品を、ページの読み込み times 回分だけ渡さない
+    let lost = false;
+    const proxy = http.createServer(async (req, res) => {
+      if (req.url === pathname && lost) { times--; lost = false; }
+      if (req.url.endsWith("/js/app.mjs") && times > 0) { lost = true; return req.socket.destroy(); }
+      const from = await fetch(new URL(req.url, url));
+      res.writeHead(from.status, { "content-type": from.headers.get("content-type") }).end(Buffer.from(await from.arrayBuffer()));
+    });
+    await new Promise((r) => proxy.listen(0, r));
+    try {
+      const page = await open(context, `http://${host}:${proxy.address().port}${pathname}`);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      for (const p of await context.pages()) await p.close();
+      proxy.close();
+      proxy.closeAllConnections();
+    }
+  };
+  await start("127.0.0.1", 2); // localhost でなければ、公開ページとして扱う
+  await assert.rejects(start("127.0.0.1", 99), /始まらない.*Failed to fetch/);
+  await assert.rejects(start("localhost", 1), /始まらない.*Failed to fetch/);
+});
 check("起動: 何度更新しても始まる", async ({ browser, url }) => {
   await Promise.all([0, 1, 2, 3].map(async () => {
     for (let i = 0; i < 4; i++) {
@@ -2292,11 +2329,10 @@ check("iPhone: 大きさは変わらない", async ({ context, url }) => {
 
 for (const [name, width, height] of [["iPhone SE", 375, 647], ["iPad", 768, 1004]]) {
   check(`ホーム画面: ${name} で、時計の帯の下から始まり、はみ出さない`, async ({ context, url }) => {
-    const page = await context.newPage();
-    await page.setViewport({ width, height });
-    await page.evaluateOnNewDocument(() => { navigator.standalone = true; });
-    await page.goto(url);
-    await ready(page);
+    const page = await open(context, url, async (p) => {
+      await p.setViewport({ width, height });
+      await p.evaluateOnNewDocument(() => { navigator.standalone = true; });
+    });
     assert.ok(await page.$eval("h1", (e) => e.getBoundingClientRect().top) >= 28, "ホームが帯にかかる");
     await button(page, "レベル2の相手と対局する");
     await screen(page, "game");
