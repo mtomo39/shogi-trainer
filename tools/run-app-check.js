@@ -372,7 +372,7 @@ async function onBoard(seen, list) {
   return list.find((q) => { const pos = positionFrom(q.moves.split(" "));
     return pos.board.listNonEmptySquares().every((s) => { const p = pos.board.at(s); return seen.includes(s.usi + p.color + (p.type !== p.unpromoted().type ? " promoted" : "") + ";"); }); });
 }
-check("中盤: 有利不利、すること、手の順に答え、間違えると理由を見て考え直せる。結果とまちがいが記録に残る", async ({ context, url }) => {
+check("中盤: 有利不利、すること、手の順に答え、悪い手は自分で次の手をためして考え直せる。結果とまちがいが記録に残る", async ({ context, url }) => {
   const page = await open(context, url);
   await seed(page, { games: [MIDDLE()] });
   const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/middle${n}.png` }); };
@@ -399,10 +399,20 @@ check("中盤: 有利不利、すること、手の順に答え、間違える�
   await button(page, "手を考える");
   await shot(7);
   await play(page, "9g", "9f");
-  await see(page, "説明 1 /", 20000);
+  await see(page, "相手がどう来るか、考えてから", 20000);
   await shot(8);
+  await button(page, "次へ");
+  await see(page, "盤で、好きな手を指してみてください。");
+  await shot("8b");
+  await button(page, "理由を\n見る");
+  await see(page, "説明 1 /");
   await toEnd(page);
-  await button(page, "もう一度考える");
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /1手か2手先を見ても、わかりません/);
+  await shot("8d");
+  await button(page, "前の盤から\n指し直す");
+  await see(page, "手を、盤で指してください。");
+  await shot("8c"); // 指し直した盤からは、次の盤へも進める
+  assert.ok((await page.evaluate(() => [...document.querySelectorAll("button")].map((b) => b.textContent))).includes("次の盤へ"));
   await play(page, "7i", "8h");
   await see(page, "良い手です", 20000);
   await shot(9);

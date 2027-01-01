@@ -8,7 +8,7 @@ import { paint, SEARCH } from "./tactic.mjs";
 import { describe, explain } from "./teach.mjs";
 
 export function createMiddle(ui) {
-  const { btn, engine, home, table, playSteps } = ui;
+  const { btn, engine, home, table, playSteps, whatIf } = ui;
 
   function begin() {
     const boards = pickBoards(ui.state().games), round = createRound("middle", ui.keepQuiz);
@@ -70,11 +70,11 @@ export function createMiddle(ui) {
         const mark = { attack: {}, take: paint(way.squares, "hit") }[picked] ?? paint(way.squares, "missed");
         answer("そのとおりです", "2 いちばん急ぐこと", text, { marks: mark }, btn("手を考える", () => askMove(way), "main"));
       }
-      function askMove(way) {
+      function askMove(way, ...more) {
         t.say("では、どの手？", `3 ${ACTIONS[way.action].replace("\n", "")}手`);
         t.talk(`「${ACTIONS[way.action].replace("\n", "")}」手を、盤で指してください。\n指す前に、その駒が取られないかも見ます。`);
         view({ canMove: true });
-        t.ask((usi) => judgeMove(way, usi));
+        t.ask((usi) => judgeMove(way, usi), ...more);
       }
       async function judgeMove(way, usi) {
         t.say("調べています", "少し待ってください");
@@ -90,7 +90,12 @@ export function createMiddle(ui) {
         if (!ui.isCurrent(t.id)) return;
         const go = btn("次の盤へ", next, "main");
         if (found?.bad) round.miss({ step: "move", action: way.action, usi });
-        if (found?.bad) return playSteps(t, moves, explain(moves, found), null, [btn("次の盤へ", next), retry(() => askMove(way))]);
+        if (found?.bad) {
+          const again = () => askMove(way, btn("次の盤へ", next));
+          // 相手の手がないときや、詰みを逃したときは、ためす手がないので説明する
+          if (found.line.length > 0 && found.kind !== "missedMate") return whatIf(t, moves, found, () => [], { retry: again, title: "不正解" });
+          return playSteps(t, moves, explain(moves, found), null, [btn("次の盤へ", next), retry(again)]);
+        }
         round.solved();
         t.say("良い手です", "駒の損も、大きな危険もありません");
         t.talk(`${describe(pos, usi)}${usi === way.move ? "" : `\nほかに、こう指すこともできました。\n${describe(pos, way.move, false)}`}`);

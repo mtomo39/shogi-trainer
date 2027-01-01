@@ -1070,7 +1070,7 @@ const lessons = TACTICS.map((tactic) => createPractice(practiceUi, tactic));
 const follow = createFollow(practiceUi);
 const migiFollow = createFollow(practiceUi, "migi");
 const whatIf = createWhatIf(practiceUi);
-const middle = createMiddle(practiceUi);
+const middle = createMiddle({ ...practiceUi, whatIf });
 const threat = createThreat(practiceUi);
 const race = createRace(practiceUi);
 const tsume = createTsume(practiceUi);
