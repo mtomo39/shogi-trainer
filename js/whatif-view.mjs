@@ -10,15 +10,16 @@ import { askText, outcome, resultText, resultTitle } from "./whatif.mjs";
 
 const NO_ASSIST = { attacks: false, threatened: false };
 
-// moves は悪かった手の直前まで、drop はその手。ending は終わりのボタンを作る関数で、見つけた手を渡す。note は、見つけたあとに添える文。log は、ためしたことを記録に残す関数
+// moves は悪かった手の直前まで、drop はその手。ending は終わりのボタンを作る関数で、見つけた手を渡す。note は、見つけたあとに添える文。log は、ためしたことを記録に残す関数。
+// retry があれば、指し直しと正誤はそちらに任せる（ドリル）。title は最初の画面の見出し
 export function createWhatIf(ui) {
   const { btn, engine, isCurrent, playSteps } = ui;
 
-  return function whatIf(t, moves, drop, ending, { note = "", log = () => {} } = {}) {
+  return function whatIf(t, moves, drop, ending, { note = "", log = () => {}, retry = null, title = "あなたの手です" } = {}) {
     const best = drop.best[0];
     let tries = []; // 今の悪い手について、試した結果
     const view = (at, more = {}) => t.show({ pos: positionFrom(at), canMove: false, assist: NO_ASSIST, lastMove: at.at(-1), ...more });
-    const why = (from) => btn("理由を\n見る", () => playSteps(t, moves, explain(moves, from), null, [btn("前の盤から\n指し直す", redo, "main")]));
+    const why = (from) => btn("理由を\n見る", () => playSteps(t, moves, explain(moves, from), null, [btn("前の盤から\n指し直す", () => redo(), "main")]));
 
     async function think(at, work, next) {
       view(at);
@@ -34,7 +35,7 @@ export function createWhatIf(ui) {
     function flow(from) {
       const [reply] = from.line, played = [from.move, reply];
       if (!reply || from.kind === "missedMate") return first(from);
-      t.say("あなたの手です", `${moves.length + 1}手目`);
+      t.say(title, `${moves.length + 1}手目`);
       view([...moves, from.move], { arrow: true });
       t.talk(`${describe(positionFrom(moves), from.move)}\n相手がどう来るか、考えてから「次へ」を押してください。`);
       t.buttons(btn("次へ", () => (outcome(moves, played, 0) ? finish(from, played, outcome(moves, played, 0)) : ask(from, played, 0)), "main"));
@@ -73,6 +74,7 @@ export function createWhatIf(ui) {
 
     // 悪かった手の前の盤。かわりの手を、自分でさがす
     function redo(text = "悪かった手の、前の盤です。\nここで、どう指せばよかったでしょう？\n盤で指してみてください。") {
+      if (retry) return retry();
       t.say("どう指せばよかった？", `${moves.length + 1}手目`);
       t.talk(text);
       view(moves, { canMove: true });

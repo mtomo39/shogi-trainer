@@ -1011,11 +1011,13 @@ function problem(queue, index) {
     t.buttons(next());
   }
 
-  // なぜだめかを、振り返りと同じ形で説明する。答えは言わない
+  // 相手の手だけを見せて、自分の手を選んでためす。指し直すと、問題の盤へ戻る。答えは言わない
   function showWhy(usi, after) {
     const line = playable([...drill.moves, usi], after.pv);
-    const why = explain(drill.moves, { ply: drill.moves.length, move: usi, kind: wrongKind(drill, [usi, ...line], after), best: [], line });
+    const wrong = { ply: drill.moves.length, move: usi, kind: wrongKind(drill, [usi, ...line], after), best: [], line };
     look = clue(drill.moves, studied.top, drill.kind);
+    if (line.length > 0 && wrong.kind !== "missedMate") return whatIf(t, drill.moves, wrong, () => [], { retry: ask, title: "不正解" });
+    const why = explain(drill.moves, wrong); // 相手の手がないときや、詰みを逃したときは、ためす手がないので説明する
     why.steps.push({ moves: drill.moves, ...look });
     playSteps(t, drill.moves, { ...why, title: `不正解：${why.title}` }, ask, [btn("もう一度指す", ask, "main")]);
   }
