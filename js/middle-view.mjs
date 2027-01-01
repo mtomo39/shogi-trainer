@@ -1,7 +1,8 @@
-// 中盤の練習の画面。1つの盤で、有利か不利か、今すること、指す手の順に答える。記録には残さない。ui は app.mjs の部品
+// 中盤の練習の画面。1つの盤で、有利か不利か、今すること、指す手の順に答える。ui は app.mjs の部品
 import { reviewMove } from "./analyze.mjs";
 import { MIDDLE_COUNT, MIDDLE_TRIES } from "./config.mjs";
 import { ACTIONS, pickBoards, planMiddle, SIDES, tellAction, tellFacts, tellSide, usable } from "./middle.mjs";
+import { createRound } from "./round.mjs";
 import { positionFrom } from "./rules.mjs";
 import { paint, SEARCH } from "./tactic.mjs";
 import { describe, explain } from "./teach.mjs";
@@ -10,10 +11,10 @@ export function createMiddle(ui) {
   const { btn, engine, home, table, playSteps } = ui;
 
   function begin() {
-    const boards = pickBoards(ui.state().games), startedAt = new Date().toISOString();
-    let posed = 0, right = 0, tries = 0;
+    const boards = pickBoards(ui.state().games), round = createRound("middle", ui.keepQuiz);
+    let posed = 0, tries = 0;
 
-    const over = () => ui.quizDone({ startedAt, topic: "middle", count: posed, right }, home, [btn("もう一度", begin)], { kept: false });
+    const over = () => ui.quizDone(round.result(), home, [btn("もう一度", begin)]);
 
     // 答えをはっきり言える盤が見つかるまで、順に調べる
     async function next() {
@@ -43,17 +44,18 @@ export function createMiddle(ui) {
 
     function pose(t, { moves, side, seen }, plan) {
       const pos = positionFrom(moves), marks = { ...paint(seen.mine, "hit"), ...paint(seen.theirs, "missed") };
-      let missed = false;
+      round.pose({ moves });
       t.side.textContent = `${posed}問目`;
       const view = (more = {}) => t.show({ pos, canMove: false, assist: { attacks: false, threatened: false }, lastMove: moves.at(-1), ...more });
       const answer = (title, sub, text, more, ...buttons) => { t.say(title, sub); t.talk(text); view(more); t.buttons(...buttons); };
-      const retry = (ask) => { missed = true; return btn("もう一度考える", ask, "main"); };
+      const retry = (ask) => btn("もう一度考える", ask, "main");
 
       function askSide() {
         answer("今は、有利？ 不利？", "1 どちらが勝ちやすいか", "あなたの対局の盤です。あなたの番です。\n取った駒と、玉へ向かう駒の数をくらべます。\n互角は、同じくらい、ということです。", {},
           ...Object.entries(SIDES).map(([id, name]) => btn(name, () => judgeSide(id))));
       }
       function judgeSide(picked) {
+        if (picked !== side) round.miss({ step: "side", answer: side, picked });
         if (picked !== side) return answer("もう一度、くらべてみましょう", "1 どちらが勝ちやすいか", tellFacts(seen), { marks }, retry(askSide));
         answer(`${SIDES[side]}です`, "緑はあなた、赤は相手の、玉へ向かう駒", `${tellFacts(seen).split("\n")[0]}\n玉へ向かう駒は、あなた${seen.mine.length}枚、相手${seen.theirs.length}枚です。\n${tellSide(side)}`, { marks }, btn("次へ", askAction, "main"));
       }
@@ -63,6 +65,7 @@ export function createMiddle(ui) {
       }
       function judgeAction(picked) {
         const way = plan.ways.find((w) => w.action === picked), text = tellAction(moves, plan, picked);
+        if (!way) round.miss({ step: "action", answer: plan.ways[0].action, picked });
         if (!way) return answer("今は、それではありません", "2 いちばん急ぐこと", text, {}, retry(askAction));
         const mark = { attack: {}, take: paint(way.squares, "hit") }[picked] ?? paint(way.squares, "missed");
         answer("そのとおりです", "2 いちばん急ぐこと", text, { marks: mark }, btn("手を考える", () => askMove(way), "main"));
@@ -86,8 +89,9 @@ export function createMiddle(ui) {
         }
         if (!ui.isCurrent(t.id)) return;
         const go = btn("次の盤へ", next, "main");
+        if (found?.bad) round.miss({ step: "move", action: way.action, usi });
         if (found?.bad) return playSteps(t, moves, explain(moves, found), null, [btn("次の盤へ", next), retry(() => askMove(way))]);
-        if (!missed) right++;
+        round.solved();
         t.say("良い手です", "駒の損も、大きな危険もありません");
         t.talk(`${describe(pos, usi)}${usi === way.move ? "" : `\nほかに、こう指すこともできました。\n${describe(pos, way.move, false)}`}`);
         t.buttons(go);

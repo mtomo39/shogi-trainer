@@ -1,9 +1,11 @@
-// やさしい5手詰の画面。最後まで指させてから、詰んだかと、どの手でまちがえたかを見せる。記録には残さない。ui は app.mjs の部品
+// やさしい5手詰の画面。最後まで指させてから、詰んだかと、どの手でまちがえたかを見せる。ui は app.mjs の部品
 import { squareName } from "./board.mjs";
 import { kingUsi } from "./escape.mjs";
+import { createRound } from "./round.mjs";
 import { legalMoves } from "./rules.mjs";
 import { describe, NAMES } from "./teach.mjs";
 import { after, boardOf, canCheck, createDeck, judge, TSUME_LEVELS, tsumeVerdict } from "./tsume.mjs";
+import { tsumeStep } from "./understand.mjs";
 
 const NO_ASSIST = { attacks: false, threatened: false };
 
@@ -11,26 +13,28 @@ export function createTsume(ui) {
   const { h, btn, head, show, home, table } = ui, draw = createDeck();
 
   function choose() {
+    const step = Math.min(tsumeStep(ui.state().quizzes), Object.keys(TSUME_LEVELS).length); // 前の結果から、すすめるむずかしさ
     show("coach", head("やさしい5手詰"),
       h("p", {}, "あなたが王手、相手が受ける、をくり返して、あなたの3回目の王手で詰ませます。合っているかは、最後まで指してからわかります。指す前に、詰みまで頭の中で読んでみましょう。"),
       h("p", {}, "盤にない駒は、全部、相手の持ち駒です。1回5問です。"),
-      ...Object.entries(TSUME_LEVELS).map(([level, name]) => btn(name, () => begin(Number(level)), level === "1" ? "main" : "")));
+      ...Object.entries(TSUME_LEVELS).map(([level, name]) => btn(name, () => begin(Number(level)), Number(level) === step ? "main" : "")));
   }
 
   function begin(level) {
-    const list = draw(level), startedAt = new Date().toISOString(), missed = [];
-    let right = 0, helped = false;
+    const list = draw(level), round = createRound("tsume", ui.keepQuiz, { level }), missed = [];
+    let helped = false;
 
     function over() {
       const detail = h("div", { className: "card" }, h("b", {}, "先生の見立て"), ...tsumeVerdict(missed, helped).map((s) => h("p", {}, s)));
-      ui.quizDone({ startedAt, topic: "tsume", count: list.length, right }, home, [btn("次の5問", () => begin(level), "main"), btn("むずかしさを選ぶ", choose)], { detail, kept: false });
+      ui.quizDone(round.result(), home, [btn("次の5問", () => begin(level), "main"), btn("むずかしさを選ぶ", choose)], { detail });
     }
 
     function pose(index) {
       const q = list[index], answer = q.line.split(" "), start = boardOf(q), t = table("quiz", home);
       let clean = true;
+      round.pose({ sfen: q.sfen });
       t.side.textContent = `${index + 1} / ${list.length}`;
-      const finish = () => { if (clean) right++; return index < list.length - 1 ? btn("次の問題へ", () => pose(index + 1), "main") : btn("おわり", over, "main"); };
+      const finish = () => { round.solved(); return index < list.length - 1 ? btn("次の問題へ", () => pose(index + 1), "main") : btn("おわり", over, "main"); };
       const king = (pos) => ({ [kingUsi({ board: pos.board, color: "white" })]: "asked" });
       const view = (pos, more = {}) => t.show({ pos, canMove: false, assist: NO_ASSIST, marks: king(pos), ...more });
 
@@ -50,7 +54,7 @@ export function createTsume(ui) {
           const reply = save ?? (ply === 0 ? answer[1] : ply === 2 && usi === answer[2] && replies.includes(answer[3]) ? answer[3] : replies[0]), at = after(next, reply);
           if (ply === 4 || !canCheck(at)) return failed(at, reply, wrong, ply);
           ask(at, ply + 2, { miss: wrong, told: describe(next, reply), lastMove: reply });
-        }, ply === 0 && (hinted ? btn("答えを見る", () => reveal(0)) : btn("ヒント", () => { clean = false; helped = true; again({ hinted: true }); })));
+        }, ply === 0 && (hinted ? btn("答えを見る", () => reveal(0)) : btn("ヒント", () => { clean = false; helped = true; round.helped(); again({ hinted: true }); })));
       }
       const hint = (pos, usi) => (usi[1] === "*" ? `持ち駒の${NAMES[pos.createMoveByUSI(usi).pieceType]}を使います。どこに打つと、玉の逃げ道がへりますか？`
         : `緑の、${squareName(usi)}の${NAMES[pos.createMoveByUSI(usi).pieceType]}を使います。どこへ動かすと、王手になりますか？`);
@@ -59,6 +63,7 @@ export function createTsume(ui) {
       function failed(at, reply, miss, ply) {
         clean = false;
         missed.push(miss.ply);
+        round.miss({ ply: miss.ply, usi: miss.usi });
         if (miss.ply === ply) return review(miss);
         t.say("詰みませんでした", `${ply + 1}手目まで指しました`);
         t.talk(`相手は、${ply === 4 ? "3回の王手を、全部のがれました。" : "王手をのがれました。もう、王手できる手がありません。"}\nどの手がまちがいだったかを、盤で見ます。`);

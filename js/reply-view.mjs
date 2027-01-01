@@ -1,9 +1,10 @@
 // 王手の受けを選ぶ練習の画面。選んだ受けのあと、相手の次の手を自分でさがし、だめな受けと助かる受けを盤でくらべる。
-// 記録には残さない。ui は app.mjs の部品、basics は3つの受け方のおさらい
+// ui は app.mjs の部品、basics は3つの受け方のおさらい
 import { REPLY_COUNT, REPLY_NODES } from "./config.mjs";
 import { checkers, kingUsi } from "./escape.mjs";
 import { REPLIES } from "./king-boards.mjs";
 import { gradeReplies, ownReplies, unpack, verdict, whyBad } from "./reply.mjs";
+import { createRound } from "./round.mjs";
 import { legalMoves, positionFrom } from "./rules.mjs";
 import { describe } from "./teach.mjs";
 import { askNext } from "./threat-view.mjs";
@@ -14,12 +15,12 @@ export function createReply(ui, basics) {
   const { h, btn, engine, home, table, playSteps } = ui;
 
   function begin() {
-    const startedAt = new Date().toISOString(), used = new Set(), misses = [];
-    let level = 2, posed = 0, right = 0;
+    const round = createRound("reply", ui.keepQuiz), used = new Set(), misses = [];
+    let level = 2, posed = 0;
 
     function over() {
       const detail = h("div", { className: "card" }, h("b", {}, "先生の見立て"), ...verdict(misses).map((s) => h("p", {}, s)));
-      ui.quizDone({ startedAt, topic: "reply", count: posed, right }, home, [btn("もう一度", begin), btn("3つの受け方のおさらい", basics)], { detail, kept: false });
+      ui.quizDone(round.result(), home, [btn("もう一度", begin), btn("3つの受け方のおさらい", basics)], { detail });
     }
 
     function pick() {
@@ -58,6 +59,7 @@ export function createReply(ui, basics) {
     function pose(t, { moves, ok, bad, weak, own: mine, level: hard }) {
       const pos = positionFrom(moves), count = legalMoves(pos).length;
       let missed = 0;
+      round.pose({ moves });
       t.side.textContent = `${posed} / ${REPLY_COUNT}`;
       const go = btn("次の盤へ", next, "main"), last = btn("おわり", next, "main"), forward = () => (posed < REPLY_COUNT ? go : last);
 
@@ -69,12 +71,12 @@ export function createReply(ui, basics) {
       }
       function answer(usi) {
         if (ok.includes(usi)) {
-          if (missed === 0) { right++; level = Math.min(3, level + 1); }
+          if (missed === 0) level = Math.min(3, level + 1);
           return good(usi, "受けられました");
         }
         const found = bad[usi] ?? weak[usi];
         if (missed++ === 0) level = Math.max(1, level - 1);
-        const miss = { kind: found.kind, drop: found.line[0]?.[1] === "*", seen: false };
+        const miss = round.miss({ usi, kind: found.kind, drop: found.line[0]?.[1] === "*", seen: false });
         misses.push(miss);
         const retry = [btn("答えを見る", () => good(ok[0], "良い受けの1つです")), btn("もう一度考える", ask, "main")];
         const why = () => playSteps(t, moves, { title: found.kind === "mated" ? "この受けは、詰まされます" : "この受けは、損です", steps: whyBad(moves, usi, found) }, null, retry);
@@ -85,6 +87,7 @@ export function createReply(ui, basics) {
       }
       function good(usi, title) {
         const wrong = Object.keys(bad).sort((a, b) => (bad[b].kind === "mated") - (bad[a].kind === "mated"))[0];
+        round.solved();
         t.say(title, "大きく悪くならない受けです");
         t.talk(`${describe(pos, usi)}\n${ok.length > 1 ? `良い受けは、全部で${ok.length}通りありました。` : "良い受けは、これだけでした。"}`);
         t.show({ pos: positionFrom([...moves, usi]), canMove: false, assist: NO_ASSIST, lastMove: usi });
