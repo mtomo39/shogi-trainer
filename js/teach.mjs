@@ -140,9 +140,9 @@ function untaken(moves, drop) {
   if (!move?.capturedPieceType || usi === drop.move || exchangeGain(pos, move.to.usi) < LOSS_MIN) return null;
   const name = NAMES[move.capturedPieceType], mine = NAMES[move.pieceType], square = move.to.usi;
   return { title: `${name}を取れたのに、取らなかった`, steps: [
-    { moves, marks: { [usi.slice(0, 2)]: "pick", [square]: "missed" },
+    { moves, veiled: `1手もどしました。\n得して取れる、相手の${name}がありました。どの駒で取れるか、さがしてみましょう。`, marks: { [usi.slice(0, 2)]: "pick", [square]: "missed" },
       text: `1手もどしました。赤い駒は、相手の${squareName(square)}の${name}です。\nあなたの${squareName(usi)}の${mine}は、${HOW[move.pieceType]}。だから、取りに行けました。` },
-    { moves: [...moves, usi], text: `こうすれば、${name}を取れました。\n${name}は${pieceValue(move.capturedPieceType)}点です。取った駒は、あなたの持ち駒になって、あとで使えます。` },
+    { answer: true, moves: [...moves, usi], text: `こうすれば、${name}を取れました。\n${name}は${pieceValue(move.capturedPieceType)}点です。取った駒は、あなたの持ち駒になって、あとで使えます。` },
     slogan(moves, "take")] };
 }
 
@@ -205,8 +205,8 @@ function compare(moves, drop) {
       const { checked } = positionFrom([...moves, best[0]]);
       steps.splice(1, 0, { moves: [...moves, best[0]], text: `${checked ? "王手なので、相手は、先に玉を助けるしかありません。" : "相手は、1手しか指せません。"}\n相手の手を全部調べました。どう指しても、次にあなたが駒を得できます。\nたとえば、こうなります。` });
     }
-    return { title: `${NAMES[got[0].type]}を取るチャンスをのがした`, steps: [back("かわりの手を指すと、駒を得できました。"), ...steps,
-      { moves: [...moves, ...played], text: `取った駒：${points(got)}\n取られた駒：${points(lost)}\nあわせて、${total(loss)}でした。` }, slogan(moves, "take")] };
+    return { title: `${NAMES[got[0].type]}を取るチャンスをのがした`, steps: [back("かわりの手を指すと、駒を得できました。"), ...secret([...steps,
+      { moves: [...moves, ...played], text: `取った駒：${points(got)}\n取られた駒：${points(lost)}\nあわせて、${total(loss)}でした。` }]), slogan(moves, "take")] };
   }
   const enters = (color) => (move) => move.promote && move.color === color;
   const enemy = firstMove(moves, mine, enters("white"));
@@ -235,8 +235,8 @@ function compare(moves, drop) {
   const [now] = best;
   if (now.endsWith("+") && firstMove(moves, mine, enters("black")) < 0) {
     const was = NAMES[pieceAt(positionFrom(moves), now.slice(0, 2)).type], to = now.slice(2, 4), type = pieceAt(positionFrom([...moves, now]), to).type;
-    return { title: `${was}が成るチャンスをのがした`, steps: [back(`かわりの手を指すと、${was}が成れました。`), ...walk(moves, [now]),
-      { moves: [...moves, now], marks: { [to]: "pick" }, text: `青い駒を見てください。${was}が成って、${NAMES[type]}になりました。\n${NAMES[type]}は、${HOW[type]}。前より強くなります。` }, slogan(moves, "promote")] };
+    return { title: `${was}が成るチャンスをのがした`, steps: [back(`かわりの手を指すと、${was}が成れました。`), ...secret([...walk(moves, [now]),
+      { moves: [...moves, now], marks: { [to]: "pick" }, text: `青い駒を見てください。${was}が成って、${NAMES[type]}になりました。\n${NAMES[type]}は、${HOW[type]}。前より強くなります。` }]), slogan(moves, "promote")] };
   }
   return null;
 }
@@ -246,22 +246,31 @@ function alternative(moves, drop, more = "") {
   return { answer: true, moves: [...moves, usi], text: `かわりに、こう指せました。\n${describe(pos, usi, false)}${more}` };
 }
 
+// 同じ盤を解き直すとき（drop.hide）は、答えの手が見える画面を抜く
+const veil = (why) => ({ ...why, steps: why.steps.filter((s) => !s.answer).map((s) => (s.veiled ? { moves: s.moves, text: s.veiled } : s)) });
+const secret = (steps) => steps.map((s) => ({ ...s, answer: true }));
+
 // moves は悪かった手を指す直前まで。1画面に1つのことだけを話し、順に見せる
 export function explain(moves, drop) {
+  return drop.hide ? veil(reason(moves, drop)) : reason(moves, drop);
+}
+
+function reason(moves, drop) {
   const { ply, move, kind } = drop;
   const first = { moves: [...moves, move], text: `これが、${ply + 1}手目の、あなたの手です。\n${describe(positionFrom(moves), move)}` };
 
   if (kind === "missedMate") {
     const best = walk(moves, drop.best);
     if (best.length > 0 && mated(best.at(-1).moves)) best.push(mateStep(best.at(-1).moves));
-    return { title: TITLES[kind], steps: [first, { moves, text: "1手もどしました。\nじつは、ここで勝てました。王手をして、相手の玉を詰ませる手があったのです。" }, ...best, slogan(moves, kind)] };
+    return { title: TITLES[kind], steps: [first, { moves, text: "1手もどしました。\nじつは、ここで勝てました。王手をして、相手の玉を詰ませる手があったのです。" }, ...secret(best), slogan(moves, kind)] };
   }
   const found = kind === "material" ? material(moves, drop) : null;
   const missed = found || kind === "mated" ? null : untaken(moves, drop) ?? lostPromoted(moves, drop) ?? left(moves, drop) ?? compare(moves, drop);
   if (missed) return { title: missed.title, steps: [first, ...missed.steps] };
   // 理由を盤で見せられない手。読み筋を理由なしで並べると、ありえない手順に見えるので見せない
   if (!found && kind !== "mated") {
-    const why = { moves, text: `1手もどしました。\nよくない理由は、何手も先にあります。1手か2手先を見ても、わかりません。${drop.best.length > 0 ? "\n今は、かわりの手だけ見ておけば十分です。" : ""}` };
+    const far = "1手もどしました。\nよくない理由は、何手も先にあります。1手か2手先を見ても、わかりません。";
+    const why = { moves, text: `${far}${drop.best.length > 0 ? "\n今は、かわりの手だけ見ておけば十分です。" : ""}`, veiled: far };
     return { title: TITLES[kind] ?? "もっと良い手があった", vague: true, steps: drop.best.length > 0 ? [first, why, alternative(moves, drop)] : [first, why] };
   }
   const steps = [first, ...(found?.steps ?? walk([...moves, move], drop.line))];

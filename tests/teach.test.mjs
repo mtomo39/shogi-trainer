@@ -146,3 +146,20 @@ test("成った駒をすぐ取られた手は、そう言う", () => {
   assert.equal(f.title, "と金を取られた");
   assert.match(all(f), /動かす先に、相手は来られる？/);
 });
+test("解き直す問題の理由は言うが、答えの手は盤にも文にも出さない", () => {
+  const cases = [
+    [OPEN, { move: "8h4d" , kind: "material" }],
+    [["7g7f", "3c3d", "2g2f", "2b5e"], { move: "9g9f", best: ["8h5e"], line: ["5e8h+"] }],
+    [["7g7f", "3c3d", "2g2f", "2b3c", "2f2e", "3c4b"], { move: "9g9f", line: ["8c8d"], best: ["8h3c+"] }],
+    ["8g8f 3c3d 3i4h 5a5b 3g3f 2a3c 5i5h 3c2e".split(" "), { move: "9g9f", line: ["8c8d"], best: ["2g2f", "8c8d", "2f2e"] }],
+    ["7g7f 3c3d 2g2f 2b8h+".split(" "), { move: "9g9f", best: ["7i8h"], line: ["8h9i"] }],
+    [MATE_IN_1, { move: "9g9f", kind: "missedMate", best: ["G*5b"], line: [] }],
+    [OPEN, { move: "9g9f", line: ["8c8d"] }],
+  ];
+  for (const [moves, o] of cases) {
+    const d = drop({ ply: moves.length, kind: null, ...o }), e = explain(moves, { ...d, hide: true });
+    assert.ok(e.steps.length > 1);
+    assert.ok(e.steps.every((s) => s.moves[moves.length] !== d.best[0]), e.title);
+    assert.doesNotMatch(all(e), /かわりの手だけ|こうすれば|こう指せました|青い駒|だから、取りに行けました/);
+  }
+});
