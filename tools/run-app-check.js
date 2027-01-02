@@ -894,6 +894,7 @@ check("ヒント: 目標、動かす駒、指す手の順に出て、次の番�
   await button(page, "そのための\n一手は？");
   await see(page, "ヒント 2 / 3");
   assert.equal((await list(page, ".cell.asked")).length, 1);
+  assert.equal((await list(page, ".cell.goal")).length, 1); // 目標のマスは、点線で残す
   await fits(page);
   await shot(2);
   assert.equal((await saved(page)).current.assist, false);
