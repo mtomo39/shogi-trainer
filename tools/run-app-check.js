@@ -2220,13 +2220,38 @@ check("成り駒将棋: 取られない成り駒を作ると勝ち。結果が�
   await shot(4);
   assert.deepEqual((await saved(page)).quizzes.map((q) => [q.topic, q.count, q.right, q.misses.map((m) => m.kind)]), [["nari", 1, 1, []], ["nari", 1, 0, ["safe"]]]);
 });
+check("飛車先を守る: 守らないと8筋を破られる。指し直して守り切ると勝ち。結果が記録に残る", async ({ context, url }) => {
+  const page = await open(context, url);
+  const shot = async (n) => { await fits(page); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/file8-${n}.png` }); };
+  const moves = async (list) => {
+    for (const usi of list.split(" ")) {
+      await see(page, "手、8筋を守る");
+      await playUsi(page, usi);
+    }
+  };
+  await button(page, "飛車先を守る対局を指す");
+  await see(page, "8筋を破りに来ます。");
+  await shot(1);
+  await moves("1g1f 9g9f 3g3f 4g4f");
+  await see(page, "8筋を破られました");
+  await shot(2);
+  await button(page, "指し直す");
+  await see(page, "さっきは、来た歩を取らず、");
+  await shot(3);
+  await moves("6i7h 8g8f P*8g 9f9e 1f1e 5g5f 4g4f 3g3f");
+  await see(page, "8筋を守り切りました。");
+  await shot(4);
+  await button(page, "おわる");
+  await see(page, "1問のうち、0問を1回で正解");
+  assert.deepEqual((await saved(page)).quizzes.map((q) => [q.topic, q.count, q.right, q.misses.map((m) => m.kind)]), [["file8", 1, 0, ["broken"]]]);
+});
 check("判定: 玉が動いていない対局は、40手目の盤を見せる", async ({ context, url }) => {
   const page = await open(context, url);
   const moves = Array.from({ length: 11 }, () => ["2h3h", "8b7b", "3h2h", "7b8b"]).flat();
   await seed(page, { ...course({ stage: 6, day: "2026-01-01", passed: "2026-01-02", checked: true }),
     games: Array.from({ length: 5 }, (_, i) => ({ ...GAME(String(i)), moves, drops: [], evals: Array(45).fill(EV) })),
     practices: [1, 2, 3].map(WON_RUN),
-    quizzes: [...QUIZZES("safe", "take", "trade", "king", "mate", "switch", "save", "threat", "reply", "middle", "race", "tsume", "nari")].map((q) => ({ ...q, level: 3 })) });
+    quizzes: [...QUIZZES("safe", "take", "trade", "king", "mate", "switch", "save", "threat", "reply", "middle", "race", "tsume", "nari", "file8")].map((q) => ({ ...q, level: 3 })) });
   await see(page, "40手より長い対局が5回あり、0回できました。");
   await button(page, "直し方を見る");
   await button(page, "自分の失敗を盤で見る");

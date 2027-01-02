@@ -9,6 +9,7 @@ import { assistFor, clue, gradeMove, localDate, makeDrills, recordAnswer, studyD
 import { browserFactory, Engine } from "./engine.mjs";
 import { ORDER } from "./follow.mjs";
 import { createFollow } from "./follow-view.mjs";
+import { createFile8 } from "./file8-view.mjs";
 import { createNari } from "./nari-view.mjs";
 import { createMiddle } from "./middle-view.mjs";
 import { createRace } from "./race-view.mjs";
@@ -454,6 +455,7 @@ function drawHome() {
     playButton(),
     h("h2", {}, "短い対局"),
     btn("成り駒将棋を指す", nari.begin),
+    btn("飛車先を守る対局を指す", file8.begin),
     h("h2", {}, "受け方の練習"),
     btn("王手の受けを選ぶ練習をする", reply.begin),
     btn("詰めろに気づく練習をする", threat.begin),
@@ -1077,6 +1079,7 @@ const tsume = createTsume(practiceUi);
 const reply = createReply(practiceUi, () => tryEscape());
 const rescue = createSave(practiceUi);
 const nari = createNari(practiceUi);
+const file8 = createFile8(practiceUi);
 // 「次はこれ」から始める練習。鍵は understand.mjs の TOPICS の id
 const rounds = {
   save: { about: "取られそうな駒を、どう助けるか。5問で選びます。", begin: rescue.begin },
@@ -1085,6 +1088,7 @@ const rounds = {
   middle: { about: "あなたの対局の盤で、有利か不利か、何をするかを考えます。", begin: middle.begin },
   race: { about: "詰ます、受ける、攻めるのどれかを、5問で決めます。", begin: race.begin },
   nari: { about: "始めの盤から、取られない成り駒を先に作る短い対局です。", begin: nari.begin },
+  file8: { about: "相手が8筋を攻めてくる短い対局です。破られずに守ります。", begin: file8.begin },
   tsume: { about: "あなたの3回の王手で詰ませる問題を、5問解きます。", begin: tsume.choose },
 };
 
