@@ -1036,7 +1036,9 @@ function problem(queue, index) {
   // 相手の手だけを見せて、自分の手を選んでためす。指し直すと、問題の盤へ戻る。答えは言わない
   function showWhy(usi, after) {
     const line = playable([...drill.moves, usi], after.pv);
-    const wrong = { ply: drill.moves.length, move: usi, kind: wrongKind(drill, [usi, ...line], after), best: [], line };
+    const wrong = { ply: drill.moves.length, move: usi, kind: wrongKind(drill, [usi, ...line], after), best: [], line, hide: true };
+    // 手順だけで理由が言えないときは、答えの手とくらべて言う。答えは見せない
+    if (explain(drill.moves, wrong).vague) wrong.best = playable(drill.moves, studied.top.pv);
     look = clue(drill.moves, studied.top, drill.kind);
     if (line.length > 0 && wrong.kind !== "missedMate") return whatIf(t, drill.moves, wrong, () => [], { retry: ask, title: "不正解" });
     const why = explain(drill.moves, wrong); // 相手の手がないときや、詰みを逃したときは、ためす手がないので説明する
