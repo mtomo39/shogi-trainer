@@ -40,8 +40,12 @@ export function purpose(pos, usi) {
 export function makeHint(moves, aim) {
   const pos = positionFrom(moves), { move, name, why, how, look, marks } = aim;
   const drop = move[1] === "*", piece = NAMES[pos.createMoveByUSI(move).pieceType], from = drop ? {} : { [move.slice(0, 2)]: "asked" };
+  // 2段目でも目標のマスは消さない（盤を思い浮かべずに考えられる）。青は動かす駒だけにする
+  const goal = Object.fromEntries(Object.entries(marks).filter(([, mark]) => mark !== "asked").map(([s, mark]) => [s, mark === "hit" ? "goal" : mark]));
+  // 緑の塗りは「動かす先」の色。2段目の目標は点線にして、行き先と読ませない
+  const dotted = Object.values(goal).includes("goal") ? "\n点線は目標で、行き先とは限りません。" : "";
   return [
     { text: `${look ? `${look}\n` : ""}目標：${name}\n${why}`, marks },
-    { text: `目標：${name}\nそのための一手：${drop ? `持ち駒の${piece}を使います。\nどこに打つと、` : `青い${piece}を動かします。\nどこへ動かすと、`}目標に近づくでしょう？`, marks: from },
+    { text: `目標：${name}\nそのための一手：${drop ? `持ち駒の${piece}を使います。\nどこに打つと、` : `青い${piece}を動かします。\nどこへ動かすと、`}目標に近づくでしょう？${dotted}`, marks: { ...goal, ...from } },
     { text: `目標：${name}\n${describe(pos, move, false)}${how || !pos.createMoveByUSI(move).capturedPieceType ? `\n${how || purpose(pos, move)}` : ""}`, marks: { ...from, [move.slice(2, 4)]: "hit" } }];
 }
